@@ -1,0 +1,145 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/omimibot/toolbench/internal/tools"
+)
+
+//go:embed web
+var assets embed.FS
+
+// New creates a fresh session for the exact host:port returned by the listener.
+func New(host string) http.Handler {
+	var key [32]byte
+	if _, e := rand.Read(key[:]); e != nil {
+		panic(e)
+	}
+	token := hex.EncodeToString(key[:])
+	mux := http.NewServeMux()
+	for file, mime := range map[string]string{"/index.html": "text/html; charset=utf-8", "/styles/md3.css": "text/css", "/js/app.js": "text/javascript"} {
+		b, e := assets.ReadFile("web" + file)
+		if e != nil {
+			panic(e)
+		}
+		if file == "/index.html" {
+			file = "/{$}"
+			b = []byte(strings.ReplaceAll(string(b), "__TOKEN__", token))
+		}
+		mux.HandleFunc("GET "+file, func(w http.ResponseWriter, r *http.Request) { w.Header().Set("Content-Type", mime); w.Write(b) })
+	}
+	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
+		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
+	}
+	slots := make(chan struct{}, 4)
+	for path, f := range map[string]tools.Handler{
+		"probe":            nil,
+		"ctf/chain":        tools.Chain,
+		"ctf/decode":       tools.Decode,
+		"ctf/inspect":      tools.Inspect,
+		"disk/analyze":     tools.Disk,
+		"disk/duplicates":  tools.Duplicates,
+		"logs/analyze":     tools.Logs,
+		"logs/ctf":         tools.Forensics,
+		"security/regex":   tools.Regex,
+		"security/archive": tools.Archive,
+		"security/ignore":  tools.Ignore,
+		"dev/json":         tools.JSON,
+		"dev/jwt":          tools.JWT,
+		"dev/hash":         tools.Hash,
+		"dev/time":         tools.Time,
+		"dev/diff":         tools.Diff,
+	} {
+		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			default:
+				fail(w, 429, "busy")
+				return
+			}
+			var q *tools.Request
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6<<20))
+			dec.DisallowUnknownFields()
+			if dec.Decode(&q) != nil || q == nil || dec.Decode(new(any)) != io.EOF {
+				fail(w, 400, "invalid or oversized JSON request")
+				return
+			}
+			var m tools.M
+			var e error
+			if f == nil {
+				m, e = tools.ProbeContext(r.Context(), *q)
+			} else {
+				m, e = f(*q)
+			}
+			if e != nil {
+				fail(w, 400, e.Error())
+				return
+			}
+			reply(w, 200, m)
+		})
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		ip, _, _ := net.SplitHostPort(r.Host)
+		origins := r.Header.Values("Origin")
+		validOrigin := len(origins) == 0 || len(origins) == 1 && origins[0] == "http://"+host
+		if r.Host != host || ip != "127.0.0.1" || !validOrigin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			fail(w, 403, "invalid host or origin")
+			return
+		}
+		if r.Method == "POST" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Toolbench-Token")), []byte(token)) != 1 {
+			fail(w, 403, "invalid token")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, msg string) { reply(w, status, tools.M{"error": msg}) }
+func Serve(ctx context.Context, addr string, ready func(string)) error {
+	h, _, e := net.SplitHostPort(addr)
+	if e != nil || h != "127.0.0.1" {
+		return fmt.Errorf("use 127.0.0.1:port")
+	}
+	l, e := net.Listen("tcp4", addr)
+	if e != nil {
+		return e
+	}
+	host := l.Addr().String()
+	s := http.Server{Handler: New(host), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(l) }()
+	ready("http://" + host)
+	select {
+	case e := <-done:
+		if errors.Is(e, http.ErrServerClosed) {
+			return nil
+		}
+		return e
+	case <-ctx.Done():
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return s.Shutdown(c)
+	}
+}

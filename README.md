@@ -1,0 +1,79 @@
+# toolbench
+
+A local workbench for Linux and Windows. Check a service, compare two files, hunt through a log or inspect an archive from one browser window. The Go binary serves its own HTML, CSS, JavaScript and icons. It runs offline, uses only the standard library and needs no frontend build.
+
+## Run it
+
+Build with Go 1.22 or newer. The resulting binary can run on its own.
+
+### Linux
+
+```sh
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o toolbench ./cmd/toolbench
+./toolbench --app
+```
+
+### Windows PowerShell
+
+```powershell
+$env:CGO_ENABLED = '0'
+go build -trimpath -ldflags='-s -w' -o toolbench.exe ./cmd/toolbench
+.\toolbench.exe --open
+```
+
+With no flags, toolbench prints a loopback URL with an available port. Open that exact URL and keep the terminal running. Press Ctrl+C to shut down.
+
+| Flag | Behavior |
+| --- | --- |
+| `--addr 127.0.0.1:8088` | Choose a fixed port. The default is `127.0.0.1:0`. |
+| `--open` | Open the default browser. Linux uses `xdg-open`. |
+| `--app` | Try a Chrome, Chromium or Edge app window, then the default browser if no launcher starts. |
+| `--no-open` | Override both launch options. |
+| `--version` | Print the version and exit. |
+
+## Workspaces
+
+| Workspace | What you can do | Related CLI |
+| --- | --- | --- |
+| Overview | Inspect host details, memory, disk space, listening ports and available tools | All seven |
+| Net & Probes | Check TCP, HTTP(S), DNS or files and chart up to 100 samples | waitkit |
+| CTF & Crypto | Chain encodings, ciphers and hashes, rank XOR candidates, drag a crib or inspect binary data | ctfkit |
+| Disk & Dupes | Find large directories and files, compare extensions and preview duplicates | dupsweep |
+| Logs & Forensics | Triage text, JSONL, logfmt and gzip logs, group errors and rank suspicious IPs | siftlog |
+| Security Suite | Check regexes, audit archives and compare ignore rules | reproof, unpackguard, ignoreproof |
+| Dev Studio | Decode JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
+
+The tools run in Go. The overview checks PATH for companion commands. Only the regex checker calls a companion, running `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
+
+Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SGVsbG8=`, add `b64d` and `to_hex`, then run the recipe to get `48656c6c6f`. Click a step to remove it. Edit the operation field to supply a rotation or XOR key. End binary recipes with `to_hex` or `b64e` to preserve arbitrary bytes in text output.
+
+The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
+
+## Data and limits
+
+- The listener accepts only `127.0.0.1`. Requests must match the listener's Host and any supplied Origin. Each server start generates a 32-byte random token. The page sends it as `X-Toolbench-Token` on POST requests. This protects browser requests from other sites. Other local processes can fetch the index too. Run as an ordinary user on a trusted machine.
+- Local paths resolve on the server relative to its working directory. Paths take precedence over uploads and pasted text. Browser uploads are limited to 4 MiB in the UI. The request body limit is 6 MiB. Binary and archive inspection accept local files up to 64 MiB. Logs and hashes stream from local files. Log lines must fit in 2 MiB.
+- Probes contact the target you enter. HTTP uses GET and follows redirects. Each sample has a three-second network timeout. The success rate is a fraction and percentiles include failures. Try `file:go.mod`, `tcp://127.0.0.1:8088` or `dns://localhost`.
+- Disk scans skip symlinks. Duplicate detection groups by size, compares the first 4 KiB and confirms matches with full SHA-256. Savings are logical bytes and may overstate recoverable space for hard links. No files are deleted.
+- Archive inspection reads ZIP, TAR, gzip TAR and bzip2 TAR without extracting files. Limits include 10,000 entries and 16 MiB of expanded entry data. Encrypted ZIP and XZ compression are unsupported.
+- Ignore comparison uses root-level files, common glob rules and a check for explicitly excluded parent directories. It approximates the different ignore dialects. Regex warnings, flag detection, XOR rankings and log indicators are heuristics. JWT decoding leaves signatures unverified.
+- Linux port ownership depends on access to procfs. Windows uses `netstat -ano` and shows PIDs when available. Disk and process metrics are best effort.
+- On Linux ARM64 the stripped binary measured about 5.9 MiB with Go 1.22.12 and 7.1 MiB with Go 1.27.5. The overview used about 11 MiB RSS in a local run. Memory varies with input size and concurrency. The browser has its own memory footprint.
+
+## Architecture and checks
+
+`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools`. The UI uses vanilla ES modules and local system fonts.
+
+GET `/api/system` and `/api/ports` return the overview. All other routes accept JSON POST requests. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+
+```sh
+gofmt -l .
+go vet ./...
+go test -race -cover ./...
+go list -m all
+go run ./cmd/toolbench --version
+```
+
+The race detector requires cgo and a compatible C compiler. The module list should contain only `github.com/omimibot/toolbench`.
+
+MIT licensed. See [LICENSE](LICENSE).
