@@ -41,6 +41,7 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Workspace | What you can do | Related CLI |
 | --- | --- | --- |
 | Overview | Inspect host details, live RAM usage, quick memory clean, disk space, filterable listening ports and available tools | All seven |
+| Vault | Generate and copy TOTP, HOTP and Steam Guard codes, import accounts and manage encrypted backups | Built in |
 | Memory & Auto-Clean | Live RAM pressure chart, top memory processes, manual or dry-run cleanup, and background threshold/interval auto-clean policy | Built in |
 | Net & Probes | Check TCP, HTTP(S), DNS or files and chart up to 100 samples | waitkit |
 | CTF & Crypto | Chain encodings, ciphers and hashes, rank XOR candidates, drag a crib or inspect binary data | ctfkit |
@@ -55,9 +56,20 @@ Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SG
 
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
 
+## Vault
+
+Open **Vault** and create a unique master password. Keep a separate copy of your recovery codes. There is no password reset. The CLI saves the vault under the user configuration directory at `toolbench/vault/vault.json` (normally `~/.config` on Linux or `%AppData%` on Windows).
+
+- **Add / Import** accepts Base32 or Base64 secrets. Select Steam Guard for a Steam Base64 `shared_secret`. For a URI, paste `otpauth://`, `steam://` or one Google Authenticator `otpauth-migration://offline` export at a time. Review the preview and choose **Import accounts**. Each migration payload is limited to 64 KiB decoded and 100 accounts.
+- **Codes** refreshes time-based codes from the server clock. **Next** consumes one HOTP counter and saves the increment before displaying the code. **Reveal QR** exposes the shared secret to anyone who can see or scan the image. QR export supports up to 213 URI bytes at error correction level M.
+- **Backup & Security** lets you change the password or download encrypted JSON. Restoring replaces the entire vault, including the password and HOTP counters. A stale backup can repeat codes or require resynchronization. Earlier exports remain accessible with their original passwords.
+- Choose **Lock now** when finished. The server locks on shutdown, after five minutes without active vault requests, or after 30 minutes unlocked. Passive refresh, local searches and copying codes do not extend the session. Passwords, secrets and vault session tokens stay out of browser local storage.
+
+The vault uses PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations to derive a key that wraps a random 256-bit data key. Both layers use AES-256-GCM with authenticated headers. Use one running instance per vault. If another instance changes the file, restart before writing again. Keep the configuration directory private. Encryption cannot protect an unlocked session on a compromised machine.
+
 ## Data and limits
 
-- The listener accepts only `127.0.0.1`. Requests must match the listener's Host and any supplied Origin. Each server start generates a 32-byte random token. The page sends it as `X-Toolbench-Token` on POST requests. This protects browser requests from other sites. Other local processes can fetch the index too. Run as an ordinary user on a trusted machine.
+- The listener accepts only `127.0.0.1`. Requests must match the listener's Host and any supplied Origin. Each server start generates a 32-byte random token. The page sends it as `X-Toolbench-Token` on all API requests. This protects browser requests from other sites. Other local processes can fetch the index too. Run as an ordinary user on a trusted machine.
 - Local paths resolve on the server relative to its working directory. Paths take precedence over uploads and pasted text. Browser uploads are limited to 4 MiB in the UI. The request body limit is 6 MiB. Binary and archive inspection accept local files up to 64 MiB. Logs and hashes stream from local files. Log lines must fit in 2 MiB.
 - Probes contact the target you enter. HTTP uses GET and follows redirects. Each sample has a three-second network timeout. The success rate is a fraction and percentiles include failures. Try `file:go.mod`, `tcp://127.0.0.1:8088` or `dns://localhost`.
 - Disk scans skip symlinks. Duplicate detection groups by size, compares the first 4 KiB and confirms matches with full SHA-256. Savings are logical bytes and may overstate recoverable space for hard links. No files are deleted.
@@ -69,9 +81,9 @@ The Material Design 3 interface uses a navigation rail, tonal surfaces, pill ind
 
 ## Architecture and checks
 
-`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` and `internal/memory`. The UI uses vanilla ES modules and local system fonts.
+`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` as well as `internal/memory` and `internal/vault`. The UI uses vanilla ES modules and local system fonts.
 
-GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. All other routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status` and `/api/vault/codes`. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
 
 ```sh
 gofmt -l .

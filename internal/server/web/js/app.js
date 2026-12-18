@@ -1,3 +1,4 @@
+import * as vault from "./workspaces/vault.js";
 import { icon, chips } from "./core.js";
 import { api } from "./api.js";
 import { workspaces } from "./registry.js";
@@ -149,7 +150,13 @@ function render() {
   const controller = new AbortController();
   const { signal } = controller;
   const view =
-    workspace.id === "home" ? home : tool?.id === "memory" ? memory : generic;
+    workspace.id === "vault"
+      ? vault
+      : workspace.id === "home"
+        ? home
+        : tool?.id === "memory"
+          ? memory
+          : generic;
   const title =
     view === home
       ? "Overview"
@@ -158,7 +165,7 @@ function render() {
         : workspace.label;
   document.title = title + " · toolbench";
   $("main").innerHTML =
-    `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
+    `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
   if ($("#refresh")) $("#refresh").onclick = render;
   if ($(".tabs"))
     chips(
@@ -170,7 +177,7 @@ function render() {
   const container = $("#view");
   window.scrollTo(0, 0);
   dispose = () => controller.abort();
-  if (!tool) {
+  if (!tool && view !== vault) {
     container.innerHTML = `<article class="coming"><span class="badge">${icon(workspace.icon)}</span><h2>${workspace.label} is coming soon</h2><button class="tonal">Back to Home</button></article>`;
     container.querySelector("button").onclick = () => navigate("home");
     return;

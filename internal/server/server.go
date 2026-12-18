@@ -10,11 +10,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/omimibot/toolbench/internal/memory"
 	"github.com/omimibot/toolbench/internal/tools"
+	"github.com/omimibot/toolbench/internal/vault"
 )
 
 // New creates a fresh session for the exact host:port returned by the listener.
@@ -24,6 +27,11 @@ func New(host string) http.Handler {
 
 // NewWithMemory creates a fresh session bound to a specific memory manager.
 func NewWithMemory(host string, mgr *memory.Manager) http.Handler {
+	v, _ := vault.New("")
+	return NewWithServices(host, mgr, v)
+}
+
+func NewWithServices(host string, mgr *memory.Manager, v *vault.Manager) http.Handler {
 	if mgr == nil {
 		mgr = memory.NewManager(memory.WithConfigPath(""), memory.WithSettleDelay(0))
 	}
@@ -34,6 +42,7 @@ func NewWithMemory(host string, mgr *memory.Manager) http.Handler {
 	token := hex.EncodeToString(key[:])
 	mux := http.NewServeMux()
 	registerAssets(mux, token)
+	registerVault(mux, v)
 	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
 		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
 	}
@@ -154,6 +163,19 @@ func Serve(ctx context.Context, addr string, ready func(string)) error {
 }
 
 func ServeWithMemory(ctx context.Context, addr string, mgr *memory.Manager, ready func(string)) error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	v, err := vault.New(filepath.Join(dir, "toolbench", "vault", "vault.json"))
+	if err != nil {
+		return err
+	}
+	return ServeWithServices(ctx, addr, mgr, v, ready)
+}
+
+func ServeWithServices(ctx context.Context, addr string, mgr *memory.Manager, v *vault.Manager, ready func(string)) error {
+	defer v.Close()
 	h, _, e := net.SplitHostPort(addr)
 	if e != nil || h != "127.0.0.1" {
 		return fmt.Errorf("use 127.0.0.1:port")
@@ -167,7 +189,7 @@ func ServeWithMemory(ctx context.Context, addr string, mgr *memory.Manager, read
 	}
 	mgr.Start(ctx)
 	host := l.Addr().String()
-	s := http.Server{Handler: NewWithMemory(host, mgr), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	s := http.Server{Handler: NewWithServices(host, mgr, v), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(l) }()
 	ready("http://" + host)

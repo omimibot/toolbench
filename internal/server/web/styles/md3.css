@@ -883,3 +883,55 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.vault-gate {
+  max-width: 460px;
+  margin: 6vh auto;
+}
+.vault-gate .badge {
+  margin-bottom: 16px;
+}
+.vault-gate form,
+#panel form,
+#params {
+  display: grid;
+  gap: 16px;
+}
+#restore {
+  margin-top: 24px;
+  border-top: 1px solid var(--outline-variant);
+  padding-top: 20px;
+}
+#panel,
+.vault-list {
+  margin-top: 20px;
+}
+.vault-list {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+}
+.vault-card {
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 12px;
+}
+.vault-card .copy {
+  font-size: 28px;
+  letter-spacing: 3px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+  padding-inline: 4px;
+}
+#panel dialog img {
+  width: 100%;
+  display: block;
+  margin: 16px auto;
+  image-rendering: pixelated;
+}
+#panel .tag {
+  white-space: nowrap;
+}
+#preview input {
+  width: auto;
+}

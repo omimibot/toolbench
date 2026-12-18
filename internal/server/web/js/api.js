@@ -1,8 +1,9 @@
-export async function api(path, data, signal) {
+export async function api(path, data, signal, session) {
   const headers = {
     "X-Toolbench-Token": document.querySelector("meta[name=toolbench-token]")
       .content,
   };
+  if (session) headers["X-Vault-Session"] = session;
   const options = { headers, signal };
   if (data !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -11,6 +12,7 @@ export async function api(path, data, signal) {
   }
   const response = await fetch("/api/" + path, options);
   const result = await response.json();
-  if (!response.ok) throw Error(result.error);
+  if (!response.ok)
+    throw Object.assign(Error(result.error), { status: response.status });
   return result;
 }
