@@ -37,7 +37,18 @@ export function mount(el, { tool, signal, api, navigate }) {
        : `
  <div class="row"><button class="primary" id="parse">Clean &amp; parse</button><small>Offline · Recognized signatures keep their query parameters</small></div>`
  }
- </article><div id="result" aria-live="polite"></div>${media ? '<article class="stack"><h2>Companions &amp; jobs</h2><div id="status">Checking local tools…</div></article>' : ""}</div>`;
+ </article><div id="result" aria-live="polite"></div>${
+   media
+     ? `<article class="stack"><h2>Local Transcode</h2>
+ <small>Use a trusted local media file. Requires FFmpeg on PATH.</small>
+ <label>Absolute file path<input id="local-path" autocomplete="off"></label>
+ <div class="field-grid"><label>Output preset<select id="local-preset"><option>audio-mp3</option><option>audio-m4a</option><option>audio-wav</option><option>video-720p</option><option>video-480p</option><option>gif</option></select></label>
+ <label>Start (optional)<input id="local-start" placeholder="HH:MM:SS or seconds"></label>
+ <label>End (optional)<input id="local-end" placeholder="HH:MM:SS or seconds"></label></div>
+ <div><button class="primary" id="transcode">Transcode</button></div></article>
+ <article class="stack"><h2>Companions &amp; jobs</h2><div id="status">Checking local tools…</div></article>`
+     : ""
+ }</div>`;
   $("#shared").value = draft;
   $("#shared").oninput = (e) => {
     draft = e.target.value;
@@ -125,6 +136,15 @@ export function mount(el, { tool, signal, api, navigate }) {
     $("#subs").disabled = $("#preset").value === "direct";
     $("#subs").checked = false;
   };
+  action($("#transcode"), async () => {
+    await call("media/transcode", {
+      input: $("#local-path").value,
+      preset: $("#local-preset").value,
+      start: $("#local-start").value,
+      end: $("#local-end").value,
+    });
+    await refresh();
+  });
   action($("#download"), async () => {
     await call("media/download", {
       url: (await parse()).original,

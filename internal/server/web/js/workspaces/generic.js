@@ -1,3 +1,4 @@
+import { utilities } from "./utilities.js";
 import { suite } from "./suite.js";
 import { rename } from "./rename.js";
 import {
@@ -329,6 +330,7 @@ function output(el, data) {
 }
 export function mount(el, ctx) {
   const { api, tool, workspace } = ctx;
+  if (utilities(el, ctx)) return;
   if (suite(el, ctx)) return;
   const $ = (s) => el.querySelector(s);
   if (tool.id === "rename") return rename(el, api);

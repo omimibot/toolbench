@@ -57,6 +57,10 @@ export const workspaces = [
     label: "Studio",
     icon: "Dev",
     tools: [
+      { id: "qr", label: "QR Studio" },
+      { id: "json-query", label: "JSONPath Query" },
+      { id: "json-diff", label: "Structural JSON Diff" },
+      { id: "calc", label: "Bytes, Bitwise & IEEE-754" },
       { id: "image", label: "Image Converter" },
       { id: "pdf", label: "Images to PDF" },
       { id: "pin", label: "Pin Image" },
@@ -123,6 +127,9 @@ export const workspaces = [
         id: "x509",
         label: "X.509 Certificate & CSR",
       },
+      { id: "http-headers", label: "HTTP Header Grader" },
+      { id: "keygen", label: "Keypair Generator" },
+      { id: "hmac", label: "HMAC Studio" },
       { id: "regex-test", label: "Regex Tester" },
       {
         id: "regex-redos",

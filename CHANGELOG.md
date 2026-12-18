@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added QR Studio with PNG and SVG downloads, JSONPath queries, structural JSON comparisons and calculators for storage, transfer times, bitwise operations and IEEE-754 fields.
+- Added offline HTTP header grading, status and MIME lookup, keypair generation with OpenSSH export, and HMAC computation and verification in Analyze.
+- Added local FFmpeg transcoding and trimming with six fixed presets in Links → Media Fetcher.
+
 - Added X.509 certificate and CSR decoding, a live RE2 tester with replacement previews, and a visual chmod calculator.
 - Added cURL conversion for four languages, SQL formatting and minification, safe Markdown previews, text transforms, statistics and integer base conversion. Smart Paste recognizes PEM and cURL.
 - Added encrypted Vault notes with search, tag filtering, editing and clipboard copy. Account-only vaults remain readable and encrypted backups include notes.

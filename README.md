@@ -64,7 +64,15 @@ The Material Design 3 interface uses a navigation rail, tonal surfaces, pill ind
 
 **System → Chmod** accepts octal or symbolic permissions and updates a checkbox grid. Try `4755` or `-rwsr-xr-x`. The optional umask shows permissions at file creation. The calculator never changes files.
 
-**Studio** includes four new tools.
+**Analyze → HTTP Header Grader** accepts response headers with or without a status line. Remove secret values before pasting. The offline checklist gives up to 25 points for CSP, 15 for HSTS and 10 each for framing, MIME sniffing, referrer policy, permissions, opener isolation and cookie attributes. Responses without cookies receive full cookie points. The grade is a heuristic and cannot verify browser behavior or HTTPS deployment. Switch modes to look up a status code or common MIME type.
+
+**Analyze → Keypair Generator** creates Ed25519, ECDSA P-256 or RSA-2048 keys. Copy the OpenSSH public line, SHA-256 fingerprint or PKIX public PEM. Reveal the unencrypted PKCS#8 private PEM only in a private setting. Toolbench never saves generated keys to disk. **HMAC Studio** uses UTF-8 keys and messages and accepts hex or Base64 for verification. SHA-1 is included for compatibility.
+
+**Studio** includes these offline tools.
+
+- **QR Studio** previews the encoded payload and exports PNG or SVG. Choose text, URL, Wi-Fi, email, phone or MeCard. The 213-byte limit includes escaping and prefixes. Anyone with a secured Wi-Fi QR code can read its password.
+- **JSONPath Query** starts at `$`. Try `$.items[-1]['unit price']`, `$.items[*].name` or `$..id`. **Structural JSON Diff** compares object keys and array positions and shows added, removed and changed paths. Both tools limit nesting to 64 levels and results to 1,000 entries.
+- **Bytes, Bitwise & IEEE-754** converts SI and IEC sizes and estimates transfer seconds without overhead. Enter a custom rate in Mbps or include units such as `2 Gbps`. Inspect 64-bit integers in decimal or with `0x`, `0b` or `0o` prefixes, apply bitwise operations or inspect floating-point fields at both precisions.
 
 - **cURL to Code** converts one HTTP(S) command to Go, Python with Requests, JavaScript Fetch or PowerShell 7. It never executes the command or reads upload files. Snippets may contain credentials. Browser Fetch enforces header and TLS restrictions, including certificate verification even with `-k`.
 - **SQL Formatter** formats or minifies common Standard SQL, PostgreSQL, MySQL and SQLite statements. Select the dialect for quoting and comment rules. Review dialect-specific syntax before use.
@@ -120,6 +128,8 @@ Each input and staged pin PNG is limited to 16 MiB. Images and resize targets ar
 **Inspect & QR** generates a PNG locally from the original or cleaned URL. Long URLs can exceed QR capacity. Inspect sends a GET to the original URL, returns its redirect chain and reads static HTML metadata. Remote images appear as text. Each hop requires public addresses on ports 80 or 443. The client pins the connection to an approved IP, bypasses proxies and allows five redirects, 32 KiB of headers, 1 MiB of content and ten seconds total.
 
 **Media Fetcher** saves only media you have permission to download. Use Direct for public media files up to 1 GiB within the same ten-second timeout. For other presets, put a trusted current `yt-dlp` on PATH before starting Toolbench. Add `ffmpeg` for merging, resolution limits and audio conversion. Best can use a single combined stream without ffmpeg. Optional subtitles depend on the source. Toolbench checks the initial public address, then companions handle their own DNS, redirects and secondary requests outside the pinned HTTP client. Use trusted links. There is no sign-in, cookie import or DRM bypass.
+
+**Links → Media Fetcher → Local Transcode** uses a trusted FFmpeg executable on PATH. Enter the absolute path of a regular local media file. Symlinks, network protocols and playlist formats are excluded. Choose `audio-mp3`, `audio-m4a`, `audio-wav`, `video-720p`, `video-480p` or `gif`. Optional start and end positions are measured from the beginning in seconds or `HH:MM:SS`. For example, start at `5` and end at `12.5` for a 7.5-second clip. The installed FFmpeg build must provide the selected codecs. Local conversions share the download queue and cancellation controls.
 
 Two jobs can run and ten can wait. Leaving the tab stops polling while downloads continue. Cancel from Media Fetcher or stop the server. Completed files use random IDs under `~/Downloads/Toolbench` (`%USERPROFILE%\Downloads\Toolbench` on Windows). The filesystem must support hard links for atomic publication without overwrites. The last 32 jobs are kept in memory.
 

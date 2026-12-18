@@ -59,6 +59,7 @@ func registerLinks(mux *http.ServeMux, m *media.Manager) {
 	postLink(mux, "inspect", bounded(func(ctx context.Context, s string) (any, error) { return links.Inspect(ctx, s) }))
 	mux.HandleFunc("GET /api/links/media/status", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, m.Status()) })
 	postLink(mux, "media/probe", bounded(func(ctx context.Context, s string) (any, error) { return media.Probe(ctx, s) }))
+	postLink(mux, "media/transcode", func(_ context.Context, q media.TranscodeRequest) (any, error) { return m.Transcode(q) })
 	postLink(mux, "media/download", func(ctx context.Context, q media.Request) (any, error) { return m.Start(ctx, q) })
 	postLink(mux, "media/cancel", func(_ context.Context, q struct {
 		ID string `json:"id"`

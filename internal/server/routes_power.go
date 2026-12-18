@@ -8,6 +8,13 @@ import (
 )
 
 func registerPower(mux *http.ServeMux) {
+	postTool(mux, "convert/qr", tools.QR)
+	postTool(mux, "dev/json-query", tools.JSONQuery)
+	postTool(mux, "dev/json-diff", tools.JSONDiff)
+	postTool(mux, "dev/calc", tools.Calc)
+	postTool(mux, "security/keygen", tools.Keygen)
+	postTool(mux, "security/hmac", tools.HMAC)
+	postTool(mux, "security/http-headers", tools.HTTPHeaders)
 	postTool(mux, "security/x509", tools.DecodeX509)
 	postTool(mux, "security/regex-test", tools.RegexTest)
 	postTool(mux, "system/chmod", tools.Chmod)

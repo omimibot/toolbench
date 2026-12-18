@@ -38,6 +38,7 @@ type Job struct {
 type work struct {
 	Job
 	req    Request
+	local  *TranscodeRequest
 	ctx    context.Context
 	cancel context.CancelFunc
 }
@@ -98,6 +99,10 @@ func (m *Manager) Start(ctx context.Context, r Request) (Job, error) {
 			return Job{}, errors.New("preset requires ffmpeg")
 		}
 	}
+	return m.enqueue(r, nil)
+}
+
+func (m *Manager) enqueue(r Request, local *TranscodeRequest) (Job, error) {
 	var id [16]byte
 	if _, e := rand.Read(id[:]); e != nil {
 		return Job{}, e
@@ -121,7 +126,7 @@ func (m *Manager) Start(ctx context.Context, r Request) (Job, error) {
 			}
 		}
 	}
-	w := &work{Job: Job{ID: hex.EncodeToString(id[:]), State: "queued", Preset: r.Preset}, req: r}
+	w := &work{Job: Job{ID: hex.EncodeToString(id[:]), State: "queued", Preset: r.Preset}, req: r, local: local}
 	w.ctx, w.cancel = context.WithCancel(context.Background())
 	m.jobs = append(m.jobs, w)
 	m.schedule()
@@ -157,6 +162,7 @@ func (m *Manager) schedule() {
 				w.Error = e.Error()
 			}
 			w.req.URL = ""
+			w.local = nil
 			w.cancel()
 			m.schedule()
 		}()
@@ -172,6 +178,7 @@ func (m *Manager) Cancel(id string) error {
 			if w.State == "queued" {
 				w.State = "canceled"
 				w.req.URL = ""
+				w.local = nil
 			}
 			return nil
 		}
@@ -189,7 +196,7 @@ func (m *Manager) Close() {
 	m.wg.Wait()
 }
 
-var output = regexp.MustCompile(`^media\.(mp4|mkv|webm|mov|m4a|aac|mp3|flac|ogg|opus|wav|m4v|(?:[a-zA-Z0-9_-]{1,32}\.)?(?:vtt|srt|ass|lrc|ttml))$`)
+var output = regexp.MustCompile(`^media\.(gif|mp4|mkv|webm|mov|m4a|aac|mp3|flac|ogg|opus|wav|m4v|(?:[a-zA-Z0-9_-]{1,32}\.)?(?:vtt|srt|ass|lrc|ttml))$`)
 
 func (m *Manager) run(w *work) ([]string, error) {
 	stage := filepath.Join(m.dir, ".staging")
@@ -213,7 +220,9 @@ func (m *Manager) run(w *work) ([]string, error) {
 	defer cancel()
 	progress := func(n int) { m.mu.Lock(); w.Progress = n; m.mu.Unlock() }
 	var e error
-	if w.Preset == "direct" {
+	if w.local != nil {
+		e = m.transcode(ctx, dir, *w.local)
+	} else if w.Preset == "direct" {
 		e = m.direct(ctx, dir, w.req.URL)
 	} else {
 		e = m.download(ctx, w.req, dir, progress)
