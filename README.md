@@ -43,7 +43,7 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Overview | Inspect host details, live RAM usage, quick memory clean, disk space, filterable listening ports and available tools | All seven |
 | Share | Pair nearby devices, send files or folders and optionally receive uploads | Built in |
 | Links | Clean share text, convert Bilibili IDs, generate QR codes, inspect pages and fetch authorized media | Optional yt-dlp and ffmpeg |
-| Vault | Generate and copy TOTP, HOTP and Steam Guard codes, import accounts and manage encrypted backups | Built in |
+| Vault | Generate and copy TOTP, HOTP and Steam Guard codes, store encrypted notes and manage encrypted backups | Built in |
 | Memory & Auto-Clean | Live RAM pressure chart, top memory processes, manual or dry-run cleanup, and background threshold/interval auto-clean policy | Built in |
 | Net & Probes | Check TCP, HTTP(S), DNS or files and chart up to 100 samples | waitkit |
 | CTF & Crypto | Chain encodings, ciphers and hashes, rank XOR candidates, drag a crib or inspect binary data | ctfkit |
@@ -58,9 +58,22 @@ Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SG
 
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
 
+## Offline developer tools
+
+**Analyze** decodes PEM certificate chains and certificate signing requests. Inspect SANs, key details and fingerprints locally. Issuer, serial and validity apply only to issued certificates. Decoding does not establish trust. **Regex Tester** uses Go’s RE2 syntax with `i`, `m` and `s` flags. It shows byte offsets and previews replacements such as `$1` or `$name` for the first 500 matches. **Check ReDoS** sends the pattern to the existing checker.
+
+**System → Chmod** accepts octal or symbolic permissions and updates a checkbox grid. Try `4755` or `-rwsr-xr-x`. The optional umask shows permissions at file creation. The calculator never changes files.
+
+**Studio** includes four new tools.
+
+- **cURL to Code** converts one HTTP(S) command to Go, Python with Requests, JavaScript Fetch or PowerShell 7. It never executes the command or reads upload files. Snippets may contain credentials. Browser Fetch enforces header and TLS restrictions, including certificate verification even with `-k`.
+- **SQL Formatter** formats or minifies common Standard SQL, PostgreSQL, MySQL and SQLite statements. Select the dialect for quoting and comment rules. Review dialect-specific syntax before use.
+- **Markdown Preview** renders a safe subset locally, escapes raw HTML and permits only HTTP and HTTPS links.
+- **Text & Number Bases** transforms case and lines, counts words, characters, lines and UTF-8 bytes, and converts integers between bases 2, 8, 10 and 16.
+
 ## Smart Paste and productivity tools
 
-On **Home**, paste or type into **Smart Paste**, then choose the suggested tool. Detection runs locally on input. It never reads the clipboard in the background or fetches a pasted link. Only the destination goes in the route. The text passes through memory without entering local storage or tool history. Unlock Vault within one minute to prefill **Add / Import** for an authenticator or Steam URI.
+On **Home**, paste or type into **Smart Paste**, then choose the suggested tool. Smart Paste recognizes cURL commands, PEM certificates and CSRs. Detection runs locally on input. It never reads the clipboard in the background or fetches a pasted link. Only the destination goes in the route. The text passes through memory without entering local storage or tool history. Unlock Vault within one minute to prefill **Add / Import** for an authenticator or Steam URI.
 
 **System → CIDR** accepts IPv4 and IPv6 prefixes and an optional address to test. Both endpoints count as usable on IPv4 /31 and /32 and on IPv6. Address totals are decimal strings to preserve all 128 bits.
 
@@ -116,7 +129,8 @@ Open **Vault** and create a unique master password. Keep a separate copy of your
 
 - **Add / Import** accepts Base32 or Base64 secrets. Select Steam Guard for a Steam Base64 `shared_secret`. For a URI, paste `otpauth://`, `steam://` or one Google Authenticator `otpauth-migration://offline` export at a time. Review the preview and choose **Import accounts**. Each migration payload is limited to 64 KiB decoded and 100 accounts.
 - **Codes** refreshes time-based codes from the server clock. **Next** consumes one HOTP counter and saves the increment before displaying the code. **Reveal QR** exposes the shared secret to anyone who can see or scan the image. QR export supports up to 213 URI bytes at error correction level M.
-- **Backup & Security** lets you change the password or download encrypted JSON. Restoring replaces the entire vault, including the password and HOTP counters. A stale backup can repeat codes or require resynchronization. Earlier exports remain accessible with their original passwords.
+- **Notes** stores titles, tags and snippets in the encrypted vault. Save before switching tabs or locking. Locking clears the editor and search results. Copied text remains on the system clipboard. Existing account-only vaults open directly. Use this version or newer for backups containing notes.
+- **Backup & Security** lets you change the password or download encrypted JSON. Restoring replaces the entire vault, including notes, the password and HOTP counters. A stale backup can repeat codes or require resynchronization. Earlier exports remain accessible with their original passwords.
 - Choose **Lock now** when finished. The server locks on shutdown, after five minutes without active vault requests, or after 30 minutes unlocked. Passive refresh, local searches and copying codes do not extend the session. Passwords, secrets and vault session tokens stay out of browser local storage.
 
 The vault uses PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations to derive a key that wraps a random 256-bit data key. Both layers use AES-256-GCM with authenticated headers. Use one running instance per vault. If another instance changes the file, restart before writing again. Keep the configuration directory private. Encryption cannot protect an unlocked session on a compromised machine.
@@ -150,7 +164,22 @@ The loopback API uses GET `/api/share/status` and POST `/api/share/{start,stage,
 
 `cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` and the memory, vault, links and media packages. The UI uses vanilla ES modules and local system fonts.
 
-GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status` and `/api/vault/codes`. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Links uses GET for `/api/links/media/status`. Under `/api/links/`, POST to `parse` with `input` and optional `qr` (original or cleaned), `inspect` or `media/probe` with `url`, `media/download` with `url`, `preset` and optional `subtitles`, or `media/cancel` with `id`. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status`, `/api/vault/codes` and `/api/vault/notes`. POST `title`, `tags` (an array) and `body` to `/api/vault/notes` to create a note. Include its `id` to update it or POST the `id` to `/api/vault/notes/delete` to remove it. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Links uses GET for `/api/links/media/status`. Under `/api/links/`, POST to `parse` with `input` and optional `qr` (original or cleaned), `inspect` or `media/probe` with `url`, `media/download` with `url`, `preset` and optional `subtitles`, or `media/cancel` with `id`. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+
+### Developer tool API
+
+These POST endpoints accept JSON bodies up to 512 KiB and require the same local token and host checks.
+
+| Endpoint | Fields |
+| --- | --- |
+| `/api/security/x509` | `input` with PEM blocks |
+| `/api/security/regex-test` | `pattern`, `flags`, `input`, `replacement` |
+| `/api/system/chmod` | `input` or a `bits` object, optional `umask` |
+| `/api/dev/curl`, `/api/dev/markdown` | `input` |
+| `/api/dev/sql` | `input`, `dialect`, `mode` (format or minify), `case` (upper or lower) |
+| `/api/dev/text` | `input`, `mode`, numeric `base` for base conversion |
+
+### Verification
 
 ```sh
 gofmt -l .

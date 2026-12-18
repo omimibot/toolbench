@@ -33,6 +33,7 @@ export const workspaces = [
       },
       { id: "rename", label: "PowerRename" },
       { id: "cidr", label: "CIDR" },
+      { id: "chmod", label: "Chmod" },
     ],
   },
   {
@@ -60,6 +61,10 @@ export const workspaces = [
       { id: "pdf", label: "Images to PDF" },
       { id: "pin", label: "Pin Image" },
       { id: "data", label: "Data Converter" },
+      { id: "curl", label: "cURL to Code" },
+      { id: "sql", label: "SQL Formatter" },
+      { id: "markdown", label: "Markdown Preview" },
+      { id: "text", label: "Text & Number Bases" },
       { id: "color", label: "Color & Contrast" },
       { id: "cron", label: "Cron" },
       { id: "secrets", label: "Password / IDs" },
@@ -114,6 +119,11 @@ export const workspaces = [
         id: "ctf-forensics",
         label: "CTF forensics",
       },
+      {
+        id: "x509",
+        label: "X.509 Certificate & CSR",
+      },
+      { id: "regex-test", label: "Regex Tester" },
       {
         id: "regex-redos",
         label: "Regex ReDoS",

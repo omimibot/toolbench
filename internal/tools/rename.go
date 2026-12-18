@@ -151,12 +151,17 @@ func plan(q RenameRequest, journal string) (batch, error) {
 		}
 		targets := map[string][]int{}
 		for _, entry := range entries {
-			s, e := entry.Info()
+			name := entry.Name()
+			before := filepath.Join(rel, name)
+			// On Windows, entry.Info can return stale directory timestamps
+			// from enumeration. Read the path directly, as undo does.
+			s, e := os.Lstat(filepath.Join(dir, name))
 			if e != nil {
 				return e
 			}
-			name := entry.Name()
-			before := filepath.Join(rel, name)
+			if s.IsDir() != entry.IsDir() {
+				return fmt.Errorf("entry type changed: %s", before)
+			}
 			if !validName(name) || s.Mode()&os.ModeSymlink != 0 || !s.IsDir() && !s.Mode().IsRegular() {
 				return fmt.Errorf("unsafe entry or symlink: %s", before)
 			}

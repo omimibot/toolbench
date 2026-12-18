@@ -3,7 +3,7 @@ import { esc, icon, snack, chips } from "../core.js";
 
 const password = (label = "Master password", name = "password") =>
   `<label>${label}<input type="password" required name="${name}" autocomplete="${name === "password" ? "current-password" : "new-password"}"></label>`;
-const backup = `<form id="restore"><h2>Restore encrypted backup</h2><p>Restoring replaces all accounts and the master password. Older backups can roll back HOTP counters.</p><label>Backup JSON<input type="file" accept=".json" required></label>${password("Backup password")}<button class="outline">Restore backup</button></form>`;
+const backup = `<form id="restore"><h2>Restore encrypted backup</h2><p>Restoring replaces all accounts, notes and the master password. Older backups can roll back HOTP counters.</p><label>Backup JSON<input type="file" accept=".json" required></label>${password("Backup password")}<button class="outline">Restore backup</button></form>`;
 export function mount(el, { signal, prefill }) {
   const expiry = setTimeout(() => {
     prefill = "";
@@ -107,7 +107,7 @@ export function mount(el, { signal, prefill }) {
     tab = i;
     chips(
       $(".tabs"),
-      ["Codes", "Add / Import", "Backup & Security"],
+      ["Codes", "Add / Import", "Backup & Security", "Notes"],
       tab,
       show,
     );
@@ -117,6 +117,7 @@ export function mount(el, { signal, prefill }) {
       $("#filter").oninput = draw;
       draw();
     } else if (i === 1) add(panel);
+    else if (i === 3) guard(() => notes(panel))();
     else security(panel);
   }
   async function poll() {
@@ -249,6 +250,77 @@ export function mount(el, { signal, prefill }) {
           ),
         }),
       );
+    });
+  }
+  async function notes(panel) {
+    panel.innerHTML = `<div class="grid"><article class="stack"><div class="between"><h2>Encrypted notes</h2><button class="tonal" id="new-note">New note</button></div><input type="search" autocomplete="off" placeholder="Search notes" aria-label="Search notes"><select aria-label="Filter by tag"><option value="">All tags</option></select><div class="stack note-list"></div></article><article><form id="note" autocomplete="off"><label>Title<input name="title" required></label><label>Tags<input name="tags" placeholder="Comma separated"></label><label>Note or snippet<textarea name="body" rows="10" spellcheck="false"></textarea></label><div class="row"><button disabled class="primary">Save note</button><button class="tonal" type="button" id="copy-note">Copy</button><button type="button" class="warn" id="delete-note" disabled>Delete</button></div></form></article></div>`;
+    const editor = $("#note"),
+      fields = editor.elements,
+      search = $("[type=search]"),
+      filter = $("select"),
+      list = $(".note-list"),
+      del = $("#delete-note");
+    let id = "";
+    function edit(n = {}) {
+      id = n.id || "";
+      fields.title.value = n.title || "";
+      fields.tags.value = (n.tags || []).join(", ");
+      fields.body.value = n.body || "";
+      del.disabled = !id;
+    }
+    $("#new-note").onclick = () => {
+      edit();
+      fields.title.focus();
+    };
+    $("#copy-note").onclick = guard(async () => {
+      await navigator.clipboard.writeText(fields.body.value);
+      snack("Note copied");
+    });
+    const { notes: items } = await call("notes");
+    if (!editor.isConnected) return;
+    editor.querySelector(".primary").disabled = false;
+    for (const tag of [...new Set(items.flatMap((n) => n.tags))].sort())
+      filter.add(new Option(tag, tag));
+    function render() {
+      list.replaceChildren();
+      for (const n of items) {
+        if (filter.value && !n.tags.includes(filter.value)) continue;
+        if (
+          ![n.title, n.body, ...n.tags]
+            .join(" ")
+            .toLowerCase()
+            .includes(search.value.toLowerCase())
+        )
+          continue;
+        const b = document.createElement("button");
+        b.className = "outline";
+        b.textContent =
+          n.title + (n.tags.length ? " · " + n.tags.join(", ") : "");
+        b.onclick = () => edit(n);
+        list.append(b);
+      }
+      if (!list.childElementCount)
+        list.textContent = items.length
+          ? "No matching notes"
+          : "Save your first note or snippet.";
+    }
+    search.oninput = filter.onchange = render;
+    render();
+    form("#note", async (data) => {
+      await call("notes", {
+        ...data,
+        id,
+        tags: data.tags
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      });
+      if (editor.isConnected) await notes(panel);
+    });
+    del.onclick = guard(async () => {
+      if (!confirm("Delete this note?")) return;
+      await call("notes/delete", { id });
+      if (editor.isConnected) await notes(panel);
     });
   }
   function security(panel) {

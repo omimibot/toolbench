@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/omimibot/toolbench/internal/auth2fa"
 	"github.com/omimibot/toolbench/internal/qrcode"
@@ -16,6 +17,8 @@ type vaultRequest struct {
 	Digits, Period                                           int
 	Steam                                                    []int
 	Backup                                                   vault.Envelope
+	Title, Body                                              string
+	Tags                                                     []string
 }
 
 func (q vaultRequest) accounts() ([]auth2fa.Account, error) {
@@ -54,11 +57,8 @@ func (q vaultRequest) accounts() ([]auth2fa.Account, error) {
 }
 
 func registerVault(mux *http.ServeMux, v *vault.Manager) {
-	for _, path := range []string{"status", "codes", "init", "unlock", "lock", "password", "accounts", "accounts/delete", "hotp/next", "import/preview", "import/commit", "qr", "backup/export", "backup/import"} {
-		method := "POST"
-		if path == "status" || path == "codes" {
-			method = "GET"
-		}
+	for _, route := range []string{"GET notes", "POST notes", "POST notes/delete", "GET status", "GET codes", "POST init", "POST unlock", "POST lock", "POST password", "POST accounts", "POST accounts/delete", "POST hotp/next", "POST import/preview", "POST import/commit", "POST qr", "POST backup/export", "POST backup/import"} {
+		method, path, _ := strings.Cut(route, " ")
 		mux.HandleFunc(method+" /api/vault/"+path, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.RawQuery != "" {
 				fail(w, 400, "query parameters are not supported")
@@ -78,6 +78,12 @@ func registerVault(mux *http.ServeMux, v *vault.Manager) {
 			out := map[string]any{}
 			var err error
 			switch path {
+			case "notes", "notes/delete":
+				if method == "GET" {
+					out["notes"], err = v.Notes(token)
+					break
+				}
+				out["note"], err = v.EditNote(token, vault.Note{ID: q.ID, Title: q.Title, Tags: q.Tags, Body: q.Body}, path == "notes/delete")
 			case "status":
 				out["state"] = v.State()
 			case "init":

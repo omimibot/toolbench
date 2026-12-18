@@ -13,8 +13,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-
-	"github.com/omimibot/toolbench/internal/auth2fa"
 )
 
 const minimum = 600000
@@ -87,33 +85,33 @@ func wrap(password string, key []byte, rounds int) Envelope {
 	return Envelope{header: h, Wrapped: h.seal(k, key)}
 }
 
-func (e Envelope) decrypt(password string, floor int) ([]byte, []auth2fa.Account, error) {
+func (e Envelope) decrypt(password string, floor int) ([]byte, payload, error) {
 	if e.Version != 1 || len(e.Salt) != 16 || e.Iterations < floor || e.Iterations > 2000000 || len(e.Wrapped) != 60 || len(e.Payload) < 28 || len(e.Payload) > maxSize {
-		return nil, nil, invalid
+		return nil, payload{}, invalid
 	}
 	k := derive(password, e.header)
 	defer clear(k)
 	key, err := e.open(k, e.Wrapped)
 	if err != nil {
-		return nil, nil, invalid
+		return nil, payload{}, invalid
 	}
 	p, err := e.open(key, e.Payload)
 	defer clear(p)
-	var accounts []auth2fa.Account
-	if err != nil || json.Unmarshal(p, &accounts) != nil || len(accounts) > 2000 {
+	var data payload
+	if err != nil || data.decode(p) != nil || len(data.Accounts) > 2000 {
 		clear(key)
-		return nil, nil, invalid
+		return nil, payload{}, invalid
 	}
 	ids := map[string]bool{}
-	for i := range accounts {
-		a := &accounts[i]
+	for i := range data.Accounts {
+		a := &data.Accounts[i]
 		if a.ID == "" || ids[a.ID] || a.Validate() != nil {
 			clear(key)
-			return nil, nil, invalid
+			return nil, payload{}, invalid
 		}
 		ids[a.ID] = true
 	}
-	return key, accounts, nil
+	return key, data, nil
 }
 
 func read(path string) (Envelope, error) {

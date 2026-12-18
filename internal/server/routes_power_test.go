@@ -14,7 +14,7 @@ func TestPowerRoutes(t *testing.T) {
 	t.Setenv("HOME", config)
 	h := New(host)
 	key := session(t, h)
-	for _, route := range []string{"convert/data", "dev/cron", "dev/cidr", "dev/color", "dev/secrets", "disk/rename/preview", "disk/rename/apply", "disk/rename/undo", "disk/rename/history"} {
+	for _, route := range []string{"security/x509", "security/regex-test", "system/chmod", "dev/curl", "dev/sql", "dev/markdown", "dev/text", "vault/notes", "vault/notes/delete", "convert/data", "dev/cron", "dev/cidr", "dev/color", "dev/secrets", "disk/rename/preview", "disk/rename/apply", "disk/rename/undo", "disk/rename/history"} {
 		method := "POST"
 		if route == "disk/rename/history" {
 			method = "GET"

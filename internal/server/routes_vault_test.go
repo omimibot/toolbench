@@ -35,10 +35,16 @@ func TestVaultRoutes(t *testing.T) {
 	call("init", `{"password":"test"}`, 200)
 	s := call("unlock", `{"password":"test"}`, 200)["session"].(string)
 	call("codes", "", 401)
-	for _, p := range []string{"lock", "password", "accounts", "accounts/delete", "hotp/next", "import/preview", "import/commit", "qr", "backup/export", "backup/import"} {
+	call("notes", "", 401)
+	for _, p := range []string{"notes", "notes/delete", "lock", "password", "accounts", "accounts/delete", "hotp/next", "import/preview", "import/commit", "qr", "backup/export", "backup/import"} {
 		call(p, "{}", 401)
 	}
 	key = s
+	note := call("notes", `{"title":"example","body":"body","tags":["tag"]}`, 200)["note"].(map[string]any)
+	if len(call("notes", "", 200)["notes"].([]any)) != 1 {
+		t.Fatal("missing note")
+	}
+	call("notes/delete", `{"id":"`+note["id"].(string)+`"}`, 200)
 	uri := `{"uri":"otpauth://totp/Steam:test?secret=MZXW6"}`
 	if !call("import/preview", uri, 200)["accounts"].([]any)[0].(map[string]any)["suggestSteam"].(bool) {
 		t.Fatal()

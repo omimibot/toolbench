@@ -8,6 +8,13 @@ import (
 )
 
 func registerPower(mux *http.ServeMux) {
+	postTool(mux, "security/x509", tools.DecodeX509)
+	postTool(mux, "security/regex-test", tools.RegexTest)
+	postTool(mux, "system/chmod", tools.Chmod)
+	postTool(mux, "dev/curl", tools.Curl)
+	postTool(mux, "dev/sql", tools.SQL)
+	postTool(mux, "dev/markdown", tools.Markdown)
+	postTool(mux, "dev/text", tools.TextStudio)
 	mux.HandleFunc("POST /api/convert/data", func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ From, To, Input string }
 		if !decodeStrict(w, r, 6<<20, &q) {
@@ -39,4 +46,19 @@ func registerPower(mux *http.ServeMux) {
 			reply(w, 200, result)
 		})
 	}
+}
+
+func postTool[T any](mux *http.ServeMux, path string, run func(T) (tools.M, error)) {
+	mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
+		var q T
+		if !decodeStrict(w, r, 512<<10, &q) {
+			return
+		}
+		out, err := run(q)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		reply(w, 200, out)
+	})
 }

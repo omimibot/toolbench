@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added X.509 certificate and CSR decoding, a live RE2 tester with replacement previews, and a visual chmod calculator.
+- Added cURL conversion for four languages, SQL formatting and minification, safe Markdown previews, text transforms, statistics and integer base conversion. Smart Paste recognizes PEM and cURL.
+- Added encrypted Vault notes with search, tag filtering, editing and clipboard copy. Account-only vaults remain readable and encrypted backups include notes.
+
 - Added Home Smart Paste with local detection and in-memory handoff to the existing workspaces.
 - Added Studio tool search, offline structured data conversion, cron schedules, WCAG contrast checks and secure password, passphrase and ID generation.
 - Added System IPv4/IPv6 subnet calculations and PowerRename with mandatory preview, collision checks, staged moves and persistent last-batch undo.

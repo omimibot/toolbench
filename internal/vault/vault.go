@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -27,6 +26,7 @@ type Manager struct {
 	env              Envelope
 	key              []byte
 	accounts         []auth2fa.Account
+	notes            []Note
 	token            string
 	idle, end, retry time.Time
 	timer            *time.Timer
@@ -71,6 +71,8 @@ func (m *Manager) wipe() {
 		clear(a.Secret)
 	}
 	m.accounts = nil
+	clear(m.notes)
+	m.notes = nil
 }
 
 func (m *Manager) Close() {
@@ -79,6 +81,7 @@ func (m *Manager) Close() {
 	m.closed = true
 	m.wipe()
 }
+
 func (m *Manager) expire() {
 	if m.key == nil {
 		return
@@ -124,7 +127,11 @@ func (m *Manager) Lock(token string) error {
 }
 
 func (m *Manager) save(e Envelope, key []byte, list []auth2fa.Account) error {
-	p, err := json.Marshal(list)
+	return m.savePayload(e, key, payload{list, m.notes})
+}
+
+func (m *Manager) savePayload(e Envelope, key []byte, data payload) error {
+	p, err := data.encode()
 	if err != nil {
 		return err
 	}
@@ -134,7 +141,8 @@ func (m *Manager) save(e Envelope, key []byte, list []auth2fa.Account) error {
 		return errors.New("cannot save vault")
 	}
 	m.env = e
-	m.accounts = list
+	m.accounts = data.Accounts
+	m.notes = data.Notes
 	// A failed directory sync leaves the rename visible. Fail closed.
 	if m.path != "" && runtime.GOOS != "windows" {
 		dir, err := os.Open(filepath.Dir(m.path))
@@ -191,14 +199,15 @@ func (m *Manager) Unlock(password string) (string, error) {
 	if err := m.authorizedPassword(password); err != nil {
 		return "", err
 	}
-	key, list, err := m.env.decrypt(password, m.rounds)
+	key, data, err := m.env.decrypt(password, m.rounds)
 	if err != nil {
 		return "", m.failed()
 	}
 	m.wipe()
 	m.delay = 0
 	m.key = key
-	m.accounts = list
+	m.accounts = data.Accounts
+	m.notes = data.Notes
 	m.token = hex.EncodeToString(random(32))
 	m.idle = m.now().Add(5 * time.Minute)
 	m.end = m.now().Add(30 * time.Minute)
@@ -219,12 +228,12 @@ func (m *Manager) Change(token, password, next string) error {
 			return err
 		}
 	}
-	key, list, err := m.env.decrypt(password, m.rounds)
+	key, data, err := m.env.decrypt(password, m.rounds)
 	if err != nil {
 		return m.failed()
 	}
 	defer clear(key)
-	for _, a := range list {
+	for _, a := range data.Accounts {
 		clear(a.Secret)
 	}
 	m.delay = 0
@@ -244,7 +253,7 @@ func (m *Manager) Restore(token, password string, e Envelope) error {
 	if err := m.authorizedPassword(password); err != nil {
 		return err
 	}
-	key, list, err := e.decrypt(password, m.rounds)
+	key, data, err := e.decrypt(password, m.rounds)
 	if err != nil {
 		return m.failed()
 	}
@@ -252,7 +261,7 @@ func (m *Manager) Restore(token, password string, e Envelope) error {
 	m.wipe()
 	m.delay = 0
 	defer m.wipe()
-	return m.save(e, key, list)
+	return m.savePayload(e, key, data)
 }
 
 func (m *Manager) Export(token string) (Envelope, error) {

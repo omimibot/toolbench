@@ -1,3 +1,4 @@
+import { suite } from "./suite.js";
 import { rename } from "./rename.js";
 import {
   esc,
@@ -326,7 +327,9 @@ function output(el, data) {
     }
   };
 }
-export function mount(el, { api, tool, workspace }) {
+export function mount(el, ctx) {
+  const { api, tool, workspace } = ctx;
+  if (suite(el, ctx)) return;
   const $ = (s) => el.querySelector(s);
   if (tool.id === "rename") return rename(el, api);
   const [path, fields, action] = forms[tool.id];

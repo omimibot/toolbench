@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fixture(t *testing.T, names ...string) (*Renamer, RenameRequest) {
@@ -70,6 +71,27 @@ func TestRenameNested(t *testing.T) {
 	}
 	verifyFile(t, filepath.Join(q.Path, "docs/notes/a.txt"), "docs/notes/a.txt")
 }
+func TestRenameNestedFileChanged(t *testing.T) {
+	r, q := fixture(t, "docs/notes/a.txt")
+	q.Recursive, q.IncludeDirs = true, true
+	q.Template = "{n}-{name}{ext}"
+	m, err := r.Run("preview", q)
+	if err != nil || m["ready"] != true {
+		t.Fatal(m, err)
+	}
+
+	// Keep names and sizes identical so only the file timestamp invalidates the preview.
+	path := filepath.Join(q.Path, "docs/notes/a.txt")
+	stamp := time.Unix(1000000000, 0)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run("apply", RenameRequest{Preview: m["preview"].(string)}); err == nil || err.Error() != "directory changed, preview again" {
+		t.Fatalf("expected stale preview rejection, got %v", err)
+	}
+	verifyFile(t, path, "docs/notes/a.txt")
+}
+
 func TestRenameGuards(t *testing.T) {
 	r, q := fixture(t, "a", "B", "dir/x")
 	q.Find = "a"

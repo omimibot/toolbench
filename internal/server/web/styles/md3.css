@@ -1089,3 +1089,64 @@ body.pin-window {
 #length[hidden] {
   display: none;
 }
+
+.suite input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.permissions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
+  justify-items: center;
+  background: var(--surface-container-low);
+  border-radius: 20px;
+  padding: 16px 8px;
+  font-size: 14px;
+}
+.permissions label {
+  justify-content: center;
+  min-height: 48px;
+  width: 100%;
+  cursor: pointer;
+}
+.permissions label:hover {
+  background: var(--primary-container);
+  border-radius: 24px;
+}
+.suite .scroll {
+  max-height: 45vh;
+}
+.preview,
+.note-list {
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+.preview blockquote {
+  border-left: 4px solid var(--primary);
+  margin: 16px 0;
+  padding: 8px 16px;
+  background: var(--surface-container-low);
+}
+.preview a {
+  color: var(--primary);
+}
+.certificate {
+  display: grid;
+  grid-template-columns: minmax(80px, 30%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface-container-low);
+  border-radius: 16px;
+}
+.certificate dt {
+  color: var(--primary);
+  text-transform: capitalize;
+}
+.certificate dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

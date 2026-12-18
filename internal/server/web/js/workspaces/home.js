@@ -105,6 +105,9 @@ export async function mount(el, ctx) {
 }
 
 function detect(s) {
+  if (/^curl +/.test(s)) return ["studio", "curl", "cURL to Code"];
+  if (/^-----BEGIN CERTIFICATE( REQUEST)?-----/.test(s))
+    return ["analyze", "x509", "X.509 Decoder"];
   if (!s) return;
   if (/^(otpauth|steam):\/\//i.test(s))
     return ["vault", undefined, "Vault · Add / Import"];
