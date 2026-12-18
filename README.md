@@ -41,6 +41,7 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Workspace | What you can do | Related CLI |
 | --- | --- | --- |
 | Overview | Inspect host details, live RAM usage, quick memory clean, disk space, filterable listening ports and available tools | All seven |
+| Links | Clean share text, convert Bilibili IDs, generate QR codes, inspect pages and fetch authorized media | Optional yt-dlp and ffmpeg |
 | Vault | Generate and copy TOTP, HOTP and Steam Guard codes, import accounts and manage encrypted backups | Built in |
 | Memory & Auto-Clean | Live RAM pressure chart, top memory processes, manual or dry-run cleanup, and background threshold/interval auto-clean policy | Built in |
 | Net & Probes | Check TCP, HTTP(S), DNS or files and chart up to 100 samples | waitkit |
@@ -50,11 +51,21 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Security Suite | Check regexes, audit archives and compare ignore rules | reproof, unpackguard, ignoreproof |
 | Dev Studio | Decode JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
 
-The tools run in Go. The overview checks PATH for companion commands. Only the regex checker calls a companion, running `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
+The tools run in Go. The overview checks PATH for companion commands. The regex checker runs `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
 
 Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SGVsbG8=`, add `b64d` and `to_hex`, then run the recipe to get `48656c6c6f`. Click a step to remove it. Edit the operation field to supply a rotation or XOR key. End binary recipes with `to_hex` or `b64e` to preserve arbitrary bytes in text output.
 
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
+
+## Links · 万链合一
+
+**Clean & Parse** extracts the first HTTP(S) link from pasted share text. Try `av170001` or `BV17x411w7KC`. Cleaning preserves unknown query parameters and skips recognized signed queries. Review the result before sharing. A platform canonical URL identifies the resource and may omit playback options. Short links need an online inspection to reveal their destination.
+
+**Inspect & QR** generates a PNG locally from the original or cleaned URL. Long URLs can exceed QR capacity. Inspect sends a GET to the original URL, returns its redirect chain and reads static HTML metadata. Remote images appear as text. Each hop requires public addresses on ports 80 or 443. The client pins the connection to an approved IP, bypasses proxies and allows five redirects, 32 KiB of headers, 1 MiB of content and ten seconds total.
+
+**Media Fetcher** saves only media you have permission to download. Use Direct for public media files up to 1 GiB within the same ten-second timeout. For other presets, put a trusted current `yt-dlp` on PATH before starting Toolbench. Add `ffmpeg` for merging, resolution limits and audio conversion. Best can use a single combined stream without ffmpeg. Optional subtitles depend on the source. Toolbench checks the initial public address, then companions handle their own DNS, redirects and secondary requests outside the pinned HTTP client. Use trusted links. There is no sign-in, cookie import or DRM bypass.
+
+Two jobs can run and ten can wait. Leaving the tab stops polling while downloads continue. Cancel from Media Fetcher or stop the server. Completed files use random IDs under `~/Downloads/Toolbench` (`%USERPROFILE%\Downloads\Toolbench` on Windows). The filesystem must support hard links for atomic publication without overwrites. The last 32 jobs are kept in memory.
 
 ## Vault
 
@@ -81,9 +92,9 @@ The vault uses PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations to d
 
 ## Architecture and checks
 
-`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` as well as `internal/memory` and `internal/vault`. The UI uses vanilla ES modules and local system fonts.
+`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` and the memory, vault, links and media packages. The UI uses vanilla ES modules and local system fonts.
 
-GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status` and `/api/vault/codes`. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status` and `/api/vault/codes`. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Links uses GET for `/api/links/media/status`. Under `/api/links/`, POST to `parse` with `input` and optional `qr` (original or cleaned), `inspect` or `media/probe` with `url`, `media/download` with `url`, `preset` and optional `subtitles`, or `media/cancel` with `id`. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
 
 ```sh
 gofmt -l .

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omimibot/toolbench/internal/media"
 	"github.com/omimibot/toolbench/internal/memory"
 	"github.com/omimibot/toolbench/internal/tools"
 	"github.com/omimibot/toolbench/internal/vault"
@@ -32,6 +33,9 @@ func NewWithMemory(host string, mgr *memory.Manager) http.Handler {
 }
 
 func NewWithServices(host string, mgr *memory.Manager, v *vault.Manager) http.Handler {
+	return withMedia(host, mgr, v, mediaManager())
+}
+func withMedia(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.Manager) http.Handler {
 	if mgr == nil {
 		mgr = memory.NewManager(memory.WithConfigPath(""), memory.WithSettleDelay(0))
 	}
@@ -43,6 +47,7 @@ func NewWithServices(host string, mgr *memory.Manager, v *vault.Manager) http.Ha
 	mux := http.NewServeMux()
 	registerAssets(mux, token)
 	registerVault(mux, v)
+	registerLinks(mux, jobs)
 	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
 		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
 	}
@@ -189,7 +194,9 @@ func ServeWithServices(ctx context.Context, addr string, mgr *memory.Manager, v 
 	}
 	mgr.Start(ctx)
 	host := l.Addr().String()
-	s := http.Server{Handler: NewWithServices(host, mgr, v), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	jobs := mediaManager()
+	defer jobs.Close()
+	s := http.Server{Handler: withMedia(host, mgr, v, jobs), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(l) }()
 	ready("http://" + host)

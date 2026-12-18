@@ -1,3 +1,4 @@
+import * as links from "./workspaces/links.js";
 import * as vault from "./workspaces/vault.js";
 import { icon, chips } from "./core.js";
 import { api } from "./api.js";
@@ -150,13 +151,15 @@ function render() {
   const controller = new AbortController();
   const { signal } = controller;
   const view =
-    workspace.id === "vault"
-      ? vault
-      : workspace.id === "home"
-        ? home
-        : tool?.id === "memory"
-          ? memory
-          : generic;
+    workspace.id === "links"
+      ? links
+      : workspace.id === "vault"
+        ? vault
+        : workspace.id === "home"
+          ? home
+          : tool?.id === "memory"
+            ? memory
+            : generic;
   const title =
     view === home
       ? "Overview"
@@ -165,7 +168,7 @@ function render() {
         : workspace.label;
   document.title = title + " · toolbench";
   $("main").innerHTML =
-    `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
+    `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
   if ($("#refresh")) $("#refresh").onclick = render;
   if ($(".tabs"))
     chips(

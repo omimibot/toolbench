@@ -43,7 +43,11 @@ export const workspaces = [
     id: "links",
     label: "Links",
     icon: "links",
-    tools: [],
+    tools: [
+      { id: "clean", label: "Clean & Parse" },
+      { id: "inspect", label: "Inspect & QR" },
+      { id: "media", label: "Media Fetcher" },
+    ],
   },
   {
     id: "studio",

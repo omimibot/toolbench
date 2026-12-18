@@ -935,3 +935,37 @@ summary {
 #preview input {
   width: auto;
 }
+
+.link-hub textarea {
+  min-height: 104px;
+}
+.link-hub select,
+.link-hub input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--primary);
+}
+.link-hub input[type="checkbox"] {
+  height: 18px;
+  width: 18px;
+}
+.link-fields {
+  margin: 0;
+}
+.link-fields div,
+.link-job {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.link-fields dt {
+  font-size: 12px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.link-fields dd {
+  margin: 4px 0 0;
+  unicode-bidi: plaintext;
+}
+.link-qr {
+  max-width: 100%;
+  justify-self: center;
+}

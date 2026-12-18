@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Links (万链合一) with offline share parsing, tracking cleanup, BV/AV conversion, platform canonical links and QR codes.
+- Added public page inspection and direct media downloads with DNS pinning, redirect validation and size limits.
+- Added optional yt-dlp and ffmpeg discovery, format probing, queued downloads, progress, cancellation and private staging.
+
 - Added a local encrypted Vault workspace with live TOTP and Steam Guard codes, durable HOTP counters, account search, explicit QR reveal, automatic locking, password changes and encrypted backups.
 - Added standard-library QR encoding (versions 1–10, level M), authenticator URI support and bounded Google Authenticator migration previews.
 
