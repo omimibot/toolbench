@@ -41,6 +41,7 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Workspace | What you can do | Related CLI |
 | --- | --- | --- |
 | Overview | Inspect host details, live RAM usage, quick memory clean, disk space, filterable listening ports and available tools | All seven |
+| Share | Pair nearby devices, send files or folders and optionally receive uploads | Built in |
 | Links | Clean share text, convert Bilibili IDs, generate QR codes, inspect pages and fetch authorized media | Optional yt-dlp and ffmpeg |
 | Vault | Generate and copy TOTP, HOTP and Steam Guard codes, import accounts and manage encrypted backups | Built in |
 | Memory & Auto-Clean | Live RAM pressure chart, top memory processes, manual or dry-run cleanup, and background threshold/interval auto-clean policy | Built in |
@@ -90,10 +91,23 @@ Open **Vault** and create a unique master password. Keep a separate copy of your
 
 The vault uses PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations to derive a key that wraps a random 256-bit data key. Both layers use AES-256-GCM with authenticated headers. Use one running instance per vault. If another instance changes the file, restart before writing again. Keep the configuration directory private. Encryption cannot protect an unlocked session on a compromised machine.
 
+## Share on a trusted LAN
+
+Open **Share** and choose a specific IPv4 address on your Wi-Fi or Ethernet network. The default loopback address works on this device only. **All interfaces** exposes the temporary listener on every IPv4 interface. Use a trusted network. HTTP sends the PIN, credentials and contents in clear text.
+
+1. Drop files onto the page or choose them to stage temporary copies. For large local files and folders, add absolute paths to avoid copying. Folder downloads stream as ZIPs. Membership is fixed at startup, but edits to a shared file can still change its contents. Keep shared directories under your control.
+2. Leave the session read-only or enable **Send & receive**, choose an absolute directory and set a per-file limit (default 1024 MiB). Received files remain in `session-<id>` under generated names. The inbox table maps them to sender filenames. Save that mapping before starting another session or quitting. Treat all uploads as untrusted and monitor free disk space.
+3. Choose **Start share**. Scan the QR code or open the displayed URL on another device and enter the six-digit PIN. The PIN lasts two minutes. Five incorrect attempts per IP in a minute block further attempts, and 20 total failures lock pairing. **Rotate PIN** resets pairing without disconnecting existing clients. Use **Refresh** on the receiving device to see files added during a session.
+4. **Stop share** revokes access and removes staged copies. Sessions expire after 15 minutes by default (5–120 minutes). Closing the tab leaves the session running until expiry or application shutdown.
+
+Optional **LAN peer discovery** broadcasts only the device name, URL and session ID on UDP port 47853. Both peers must enable discovery on a broadcast-capable LAN. Firewalls and Wi-Fi client isolation can prevent discovery. Verify peer identity separately and pair with the PIN.
+
+The loopback API uses GET `/api/share/status` and POST `/api/share/{start,stage,rotate-pin,stop}`. Start accepts JSON fields `interface`, `paths`, `allow_upload`, `receive_dir`, `ttl_minutes`, `max_upload_mb` and `discoverable`. Stage sends raw file bytes with a percent-encoded `X-File-Name`. The separate LAN server requires its exact HTTP Origin on POST. POST `{"pin":"123456"}` to `/pair` and use the returned `token` as `X-Share-Token` for GET `/files`, GET `/files/<id>` and POST `/upload` (same body and filename format as staging).
+
 ## Data and limits
 
-- The listener accepts only `127.0.0.1`. Requests must match the listener's Host and any supplied Origin. Each server start generates a 32-byte random token. The page sends it as `X-Toolbench-Token` on all API requests. This protects browser requests from other sites. Other local processes can fetch the index too. Run as an ordinary user on a trusted machine.
-- Local paths resolve on the server relative to its working directory. Paths take precedence over uploads and pasted text. Browser uploads are limited to 4 MiB in the UI. The request body limit is 6 MiB. Binary and archive inspection accept local files up to 64 MiB. Logs and hashes stream from local files. Log lines must fit in 2 MiB.
+- The main UI listener accepts only `127.0.0.1`. Requests must match the listener's Host and any supplied Origin. Each server start generates a 32-byte random token. The page sends it as `X-Toolbench-Token` on all API requests. This protects browser requests from other sites. Other local processes can fetch the index too. Run as an ordinary user on a trusted machine.
+- For the general analysis tools, local paths resolve on the server relative to its working directory. Paths take precedence over uploads and pasted text. Browser uploads are limited to 4 MiB in the UI. The request body limit is 6 MiB. Binary and archive inspection accept local files up to 64 MiB. Logs and hashes stream from local files. Log lines must fit in 2 MiB.
 - Probes contact the target you enter. HTTP uses GET and follows redirects. Each sample has a three-second network timeout. The success rate is a fraction and percentiles include failures. Try `file:go.mod`, `tcp://127.0.0.1:8088` or `dns://localhost`.
 - Disk scans skip symlinks. Duplicate detection groups by size, compares the first 4 KiB and confirms matches with full SHA-256. Savings are logical bytes and may overstate recoverable space for hard links. No files are deleted.
 - Archive inspection reads ZIP, TAR, gzip TAR and bzip2 TAR without extracting files. Limits include 10,000 entries and 16 MiB of expanded entry data. Encrypted ZIP and XZ compression are unsupported.

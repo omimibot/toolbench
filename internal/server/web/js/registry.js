@@ -126,6 +126,6 @@ export const workspaces = [
     id: "share",
     label: "Share",
     icon: "share",
-    tools: [],
+    tools: [{ id: "lan", label: "LAN Share" }],
   },
 ];

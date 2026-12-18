@@ -1,0 +1,56 @@
+body {
+  background: #f0f4fa;
+  color: #191c21;
+  font: 16px/1.5 system-ui;
+  margin: 0;
+}
+main {
+  max-width: 30rem;
+  margin: 6vh auto;
+  padding: clamp(20px, 5vw, 40px);
+  background: white;
+  border-radius: 28px;
+  overflow-wrap: anywhere;
+}
+small,
+a {
+  color: #0b57d0;
+  font-weight: 600;
+}
+h1,
+h2 {
+  font-weight: 500;
+  margin: 0.4em 0;
+}
+button,
+input {
+  font: inherit;
+  display: block;
+  padding: 12px 20px;
+  margin: 12px 0;
+  border-radius: 28px;
+  border: 0;
+  background: #0b57d0;
+  color: white;
+  cursor: pointer;
+}
+input {
+  box-sizing: border-box;
+  width: 100%;
+  color: inherit;
+  background: #f0f4fa;
+  border-radius: 8px;
+}
+#pair input {
+  font-size: 28px;
+  letter-spacing: 0.3em;
+}
+a {
+  display: block;
+  padding: 14px 0;
+  border-bottom: 1px solid #d8dfe9;
+}
+#refresh {
+  background: #d8e7ff;
+  color: #003779;
+}

@@ -1045,3 +1045,32 @@ body.pin-window {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.sharing, .share-grid, .sharing form, #receive, #paths {
+  display: grid;
+  gap: 16px;
+}
+.sharing [hidden] { display: none !important; }
+.share-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.sharing .trust {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: none;
+}
+.share-drop {
+  text-align: center;
+  padding: 28px 12px 14px;
+  border-radius: 20px;
+  border: 1px dashed var(--outline);
+  background: var(--surface-container-low);
+}
+#paths {
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: end;
+  margin: 20px 0;
+}
+.share-scroll { overflow: auto; }
+#connection img { display:block; width:min(224px,100%); margin:16px auto; }
+#connection a { color:var(--primary); }
+#pin { font-size:clamp(28px,4vw,42px); letter-spacing:.12em; font-variant-numeric:tabular-nums; color:var(--primary); }
+#active .between { flex-wrap:wrap; margin-top:16px; }

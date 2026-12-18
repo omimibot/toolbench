@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added isolated, time-limited LAN sharing with PIN pairing, offline QR codes, resumable downloads, streamed folder ZIPs, optional receive inboxes, peer discovery and a live transfer log.
+
 - Added Studio image conversion, resizing, rotation, flips, grayscale and data URI export for PNG, JPEG, GIF and uncompressed BMP.
 - Added ordered PDF 1.4 export with transparency, paper sizes, margins and fit controls.
 - Added clipboard image pinning with browser Picture-in-Picture, native Win32 support and optional Python Tk support on Linux.
