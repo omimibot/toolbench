@@ -50,6 +50,13 @@ export function mount(root, { tool, api, signal }) {
          range("opacity", "Opacity", 20, 100) +
          rotation
        : select("format", "Format", "png jpeg gif bmp") +
+         '<label>Watermark text<input name="watermark_text" maxlength="128" placeholder="Optional · printable ASCII"></label>' +
+         select(
+           "watermark_pos",
+           "Watermark position",
+           "bottom-right center tiled",
+         ) +
+         number("watermark_opacity", "Watermark opacity (%)", 10, 100, 60) +
          quality +
          number("width", "Width (px)", 1, 8192) +
          number("height", "Height (px)", 1, 8192) +

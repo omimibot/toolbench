@@ -111,9 +111,49 @@ const forms = {
       field("target", "Explain path", "build/report.txt"),
     "Compare rules",
   ],
+  dns: [
+    "system/dns",
+    field("host", "Hostname", "example.com") +
+      "<small>Queries your DNS resolver for A, AAAA, CNAME, MX, TXT and NS records.</small>",
+    "Look up records",
+  ],
+  tls: [
+    "security/tls-inspect",
+    field("host", "Public hostname", "example.com") +
+      select("port", "TLS port", "443 8443"),
+    "Inspect TLS",
+  ],
+  "pdf-inspect": [
+    "convert/pdf-inspect",
+    source.replace("4 MB", "32 MiB") +
+      "<small>Pages are approximate. Encrypted or compressed metadata may be unavailable.</small>",
+    "Inspect PDF",
+  ],
+  svg: [
+    "convert/svg",
+    input("SVG markup") +
+      '<label>Decimal places for geometry (optional)<input name="precision" type="number" min="0" max="8"></label><small>Review output before use. Scanning cannot rule out all active content.</small>',
+    "Optimize SVG",
+  ],
+  ascii: [
+    "dev/ascii",
+    field("input", "Banner text", "Printable ASCII") +
+      select("style", "Style", "block compact boxed double"),
+    "Generate banner",
+  ],
+  escape: [
+    "dev/ascii",
+    input("String") +
+      select("mode", "Action", "escape unescape") +
+      select("format", "Format", "json go url html regex shell base64url"),
+    "Transform",
+  ],
   jwt: [
     "dev/jwt",
-    input("Token") + "<p>Decodes claims without verifying the signature.</p>",
+    select("mode", "Action", "decode sign") +
+      input("Token or JSON payload") +
+      select("algorithm", "Signing algorithm", "HS256 HS384 HS512") +
+      '<label>Secret<input name="secret" type="password" autocomplete="off"></label><small>Leave blank to decode only. Verification checks the signature separately from expiry.</small>',
     "Decode token",
   ],
   json: [
@@ -143,7 +183,7 @@ const forms = {
 };
 function output(el, data) {
   let html = "",
-    raw = data.output ?? JSON.stringify(data, null, 2);
+    raw = data.token ?? data.output ?? JSON.stringify(data, null, 2);
   const tags = (obj) =>
     '<div class="row">' +
     Object.entries(obj)
@@ -157,6 +197,78 @@ function output(el, data) {
       )
       .join("") +
     "</div>";
+  if (data.findings) {
+    html += tags({
+      Original: fmt(data.original_bytes),
+      Optimized: fmt(data.optimized_bytes),
+      Saved: data.saved_percent.toFixed(1) + "%",
+    });
+    for (const warning of data.findings)
+      html += '<div class="error">' + esc(warning) + "</div>";
+  }
+  if (data.signature)
+    html += tags({
+      Signature: data.signature,
+      Algorithm: data.algorithm ?? data.header.alg ?? "unknown",
+      Expiry: data.expiry,
+    });
+  if (data.A !== undefined) {
+    const rows = ["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((k) => {
+      const list = [data[k] ?? []].flat();
+      return [
+        k,
+        list
+          .map((v) =>
+            esc(typeof v === "string" ? v : [v.Pref, v.Host].join(" ").trim()),
+          )
+          .join("<br>") || esc(data.errors?.[k] || "—"),
+      ];
+    });
+    html += table(["Record", "Answer"], rows);
+  }
+  if (data.chain) {
+    html += tags({
+      TLS: data.version,
+      Verified: data.verified,
+      ALPN: data.alpn || "none",
+    });
+    html += tags({ Cipher: data.cipher_suite });
+    if (data.verification_error)
+      html += '<div class="error">' + esc(data.verification_error) + "</div>";
+    for (const [i, c] of data.chain.entries()) {
+      html +=
+        "<h2>Certificate " +
+        (i + 1) +
+        "</h2>" +
+        table(
+          ["Field", "Value"],
+          [
+            ["Subject", esc(c.subject)],
+            ["Issuer", esc(c.issuer)],
+            ["SANs", c.sans.map(esc).join("<br>")],
+            [
+              "Expires",
+              esc(c.expiry) + " · " + esc(c.days_remaining) + " days remaining",
+            ],
+            ["SHA-256", esc(c.sha256)],
+          ],
+        );
+    }
+  }
+  if (data.info) {
+    html += tags({
+      PDF: data.version,
+      "Approx. pages": data.pages,
+      Encrypted: data.encrypted,
+      Size: fmt(data.bytes),
+    });
+    html += Object.keys(data.info).length
+      ? table(
+          ["Field", "Metadata"],
+          Object.entries(data.info).map(([k, v]) => [esc(k), esc(v)]),
+        )
+      : "<p>No readable metadata.</p>";
+  }
   if (data.palette) {
     const swatch = (c) =>
       `<svg width="36" height="36" viewBox="0 0 36 36"><title>${c}</title><rect width="36" height="36" rx="10" fill="${c}"/></svg>`;
@@ -315,7 +427,12 @@ function output(el, data) {
   el.innerHTML =
     `<div class="between"><h2>Result</h2><button class="icon" title="Copy result">${icon("copy")}</button></div>` +
     html +
-    (html && !data.values && !data.sha256 && !data.explain
+    (html &&
+    !data.findings &&
+    !data.signature &&
+    !data.values &&
+    !data.sha256 &&
+    !data.explain
       ? "<details><summary>Full result</summary><pre></pre></details>"
       : "<pre></pre>");
   el.querySelector("pre").textContent = raw;
@@ -342,6 +459,21 @@ export function mount(el, ctx) {
     file = $("[type=file]"),
     steps = [];
   form.autocomplete = "off";
+  if (tool.id === "jwt") {
+    const sync = () => {
+      const sign = form.mode.value === "sign";
+      form.algorithm.parentElement.hidden = !sign;
+      form.secret.required = sign;
+      submit.textContent = sign
+        ? "Sign token"
+        : form.secret.value
+          ? "Verify token"
+          : "Decode token";
+    };
+    form.oninput = sync;
+    sync();
+  }
+  const pdf = tool.id === "pdf-inspect";
   if ($("#length"))
     form.mode.onchange = () => {
       $("#length").hidden = /^(uuid|ulid)/.test(form.mode.value);
@@ -366,7 +498,8 @@ export function mount(el, ctx) {
   }
   if (file) {
     file.onchange = () => {
-      $("#filename").textContent = file.files[0]?.name || "Up to 4 MB";
+      $("#filename").textContent =
+        file.files[0]?.name || (pdf ? "Up to 32 MiB" : "Up to 4 MB");
       form.path.value = "";
     };
     form.ondragover = (e) => e.preventDefault();
@@ -387,16 +520,20 @@ export function mount(el, ctx) {
         q.count = Number(q.count);
         q.length = Number(q.length);
       }
+      if (q.port) q.port = Number(q.port);
+      if (q.precision === "") delete q.precision;
+      else if (q.precision) q.precision = Number(q.precision);
       if (q.samples) q.samples = Number(q.samples);
       if (path === "ctf/chain")
         q.steps = steps.length ? steps : [$("#step").value];
       if (file?.files.length && !q.path) {
         const f = file.files[0];
-        if (f.size > 4194304)
+        if (pdf && f.size > 32 * 1048576) throw Error("PDF exceeds 32 MiB");
+        if (!pdf && f.size > 4194304)
           throw Error(
             "Upload limit is 4 MB. Use a local path for larger files.",
           );
-        q.input = "";
+        if (!pdf) q.input = "";
         q.data = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -405,6 +542,7 @@ export function mount(el, ctx) {
         });
       }
       output(result, await api(path, q));
+      if (tool.id === "ascii") result.querySelector("pre").className = "banner";
     } catch (err) {
       result.innerHTML = '<div class="error"></div>';
       result.firstChild.textContent = err.message;

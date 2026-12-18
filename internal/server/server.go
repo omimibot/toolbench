@@ -105,11 +105,15 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 		"security/archive": tools.Archive,
 		"security/ignore":  tools.Ignore,
 		"dev/cron":         tools.Cron, "dev/cidr": tools.CIDR, "dev/color": tools.Color, "dev/secrets": tools.Secrets,
-		"dev/json": tools.JSON,
-		"dev/jwt":  tools.JWT,
-		"dev/hash": tools.Hash,
-		"dev/time": tools.Time,
-		"dev/diff": tools.Diff,
+		"dev/json":             tools.JSON,
+		"system/dns":           nil,
+		"security/tls-inspect": nil,
+		"dev/ascii":            tools.ASCII,
+		"convert/svg":          tools.SVG,
+		"dev/jwt":              tools.JWT,
+		"dev/hash":             tools.Hash,
+		"dev/time":             tools.Time,
+		"dev/diff":             tools.Diff,
 	} {
 		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
 			select {
@@ -128,9 +132,14 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 			}
 			var m tools.M
 			var e error
-			if f == nil {
+			switch path {
+			case "system/dns":
+				m, e = tools.DNS(r.Context(), *q)
+			case "security/tls-inspect":
+				m, e = tools.TLSInspect(r.Context(), *q)
+			case "probe":
 				m, e = tools.ProbeContext(r.Context(), *q)
-			} else {
+			default:
 				m, e = f(*q)
 			}
 			if e != nil {

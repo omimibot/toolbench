@@ -1,3 +1,4 @@
+import { shortcuts } from "./shortcuts.js";
 import * as share from "./workspaces/share.js";
 import * as studio from "./workspaces/studio.js";
 import * as links from "./workspaces/links.js";
@@ -100,7 +101,7 @@ function commands() {
 }
 
 const mobile = matchMedia("(width < 600px)");
-const shortcuts = ["home", "vault", "studio", "share"];
+const mobileShortcuts = ["home", "vault", "studio", "share"];
 drawer.querySelector("button").onclick = () => drawer.close();
 function navigation(active) {
   const nav = $("nav"),
@@ -123,14 +124,14 @@ function navigation(active) {
   }
   for (const ws of workspaces) {
     add(list, ws, active === ws);
-    if (!mobile.matches || shortcuts.includes(ws.id))
+    if (!mobile.matches || mobileShortcuts.includes(ws.id))
       add(nav, ws, active === ws);
   }
   if (mobile.matches) {
     const more = add(
       nav,
       { label: "More", icon: "more" },
-      !shortcuts.includes(active.id),
+      !mobileShortcuts.includes(active.id),
     );
     more.setAttribute("aria-haspopup", "dialog");
     more.onclick = () => drawer.showModal();
@@ -182,6 +183,7 @@ function render() {
   document.title = title + " · toolbench";
   $("main").innerHTML =
     `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== share && view !== studio && view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
+  shortcuts(workspace, tool);
   if ($("#refresh")) $("#refresh").onclick = render;
   if (workspace.id === "studio") {
     const tabs = $(".tabs");

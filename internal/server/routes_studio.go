@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 
 	"github.com/omimibot/toolbench/internal/convert"
 	"github.com/omimibot/toolbench/internal/pdf"
@@ -30,6 +31,39 @@ func registerStudio(mux *http.ServeMux) {
 			run(w, r)
 		})
 	}
+	heavy("convert/pdf-inspect", 44<<20, func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Path string
+			Data []byte
+		}
+		if !studioJSON(w, r, &q) {
+			return
+		}
+		if q.Path != "" {
+			info, e := os.Stat(q.Path)
+			if e != nil || !info.Mode().IsRegular() || info.Size() > pdf.MaxInspectBytes || q.Data != nil {
+				fail(w, 400, "expected one regular PDF up to 32 MiB")
+				return
+			}
+			f, e := os.Open(q.Path)
+			if e != nil {
+				fail(w, 400, e.Error())
+				return
+			}
+			defer f.Close()
+			q.Data, e = io.ReadAll(io.LimitReader(f, pdf.MaxInspectBytes+1))
+			if e != nil {
+				fail(w, 400, e.Error())
+				return
+			}
+		}
+		m, e := pdf.Inspect(q.Data)
+		if e != nil {
+			fail(w, 400, e.Error())
+			return
+		}
+		reply(w, 200, m)
+	})
 	heavy("convert/pdf", 90<<20, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Images imageList

@@ -50,13 +50,21 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Disk & Dupes | Find large directories and files, compare extensions and preview duplicates | dupsweep |
 | Logs & Forensics | Triage text, JSONL, logfmt and gzip logs, group errors and rank suspicious IPs | siftlog |
 | Security Suite | Check regexes, audit archives and compare ignore rules | reproof, unpackguard, ignoreproof |
-| Studio | Convert images, assemble PDFs, pin images, decode JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
+| Studio | Convert images, assemble PDFs, pin images, sign and verify JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
 
 The tools run in Go. The overview checks PATH for companion commands. The regex checker runs `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
 
 Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SGVsbG8=`, add `b64d` and `to_hex`, then run the recipe to get `48656c6c6f`. Click a step to remove it. Edit the operation field to supply a rotation or XOR key. End binary recipes with `to_hex` or `b64e` to preserve arbitrary bytes in text output.
 
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
+
+Select the star in a workspace header to add or remove the current tool from **Home → Favorites**. Home also shows the six most recently opened tools. Both lists store only registered IDs in browser local storage. Inputs, filenames, JWTs and secrets stay out of these lists.
+
+## Network inspectors
+
+**System → DNS Inspector** queries the system resolver for A, AAAA, CNAME, MX, TXT and NS records within six seconds. The CNAME result is the canonical name returned by the resolver. Each record type can report its own error.
+
+**Analyze → TLS Inspector** accepts a public hostname on port 443 or 8443. It checks all resolved addresses, connects directly to a validated IP and uses the hostname for TLS. The eight-second connection and handshake budget includes DNS. Review the negotiated version, cipher suite, ALPN and certificate chain, including SANs, expiration and SHA-256 fingerprints. Inspection shows invalid chains alongside the verification error. These two tools send queries to your resolver and TLS inspection contacts the selected server.
 
 ## Offline developer tools
 
@@ -69,6 +77,11 @@ The Material Design 3 interface uses a navigation rail, tonal surfaces, pill ind
 **Analyze → Keypair Generator** creates Ed25519, ECDSA P-256 or RSA-2048 keys. Copy the OpenSSH public line, SHA-256 fingerprint or PKIX public PEM. Reveal the unencrypted PKCS#8 private PEM only in a private setting. Toolbench never saves generated keys to disk. **HMAC Studio** uses UTF-8 keys and messages and accepts hex or Base64 for verification. SHA-1 is included for compatibility.
 
 **Studio** includes these offline tools.
+
+- **JWT Sign & Verify** decodes tokens with an optional shared secret. Signing accepts a JSON object and a nonempty secret. HS256, HS384 and HS512 run locally. Signature verification uses a constant-time MAC comparison. Check expiry separately and validate issuer and audience before trusting claims.
+- **SVG Optimizer** removes comments, metadata, editor markup, empty unadorned groups and definitions, and redundant whitespace. Optionally round geometry to 0–8 decimal places. It removes and reports scripts, foreign objects, event attributes and JavaScript links. Output appears as text. Other active content, including CSS and external resources, can remain. Review untrusted files before rendering.
+- **ASCII Banner** renders up to 256 printable ASCII characters in block, compact, boxed or double style. **String Escaper** reverses its own JSON, Go, URL query, HTML, regex, POSIX shell and unpadded Base64URL encodings.
+- **PDF Inspector** accepts one upload or local file up to 32 MiB. It reports version, byte size, approximate page count, encryption indicators and visible document information. The scanner reads up to 64 KiB of the information dictionary. Compressed objects, incremental edits and encryption can hide or distort results.
 
 - **QR Studio** previews the encoded payload and exports PNG or SVG. Choose text, URL, Wi-Fi, email, phone or MeCard. The 213-byte limit includes escaping and prefixes. Anyone with a secured Wi-Fi QR code can read its password.
 - **JSONPath Query** starts at `$`. Try `$.items[-1]['unit price']`, `$.items[*].name` or `$..id`. **Structural JSON Diff** compares object keys and array positions and shows added, removed and changed paths. Both tools limit nesting to 64 levels and results to 1,000 entries.
@@ -111,7 +124,7 @@ Use ASCII identifiers starting with a letter or underscore for YAML and TOML map
 
 ## Studio
 
-**Image Converter** accepts PNG, JPEG, GIF (first frame) and BMP. Resize before flipping or rotating clockwise. A single dimension preserves proportions. JPEG uses a white background and quality 1–100. GIF uses binary transparency. Re-encoding removes metadata, including EXIF orientation, so rotate manually when needed. Download the result or copy its Base64 data URI.
+**Image Converter** can stamp up to 128 printable ASCII characters after resizing and rotation. Choose bottom-right, center or tiled placement and 10–100% opacity. The built-in bitmap font needs no external files. The converter accepts PNG, JPEG, GIF (first frame) and BMP. Resize before flipping or rotating clockwise. A single dimension preserves proportions. JPEG uses a white background and quality 1–100. GIF uses binary transparency. Re-encoding removes metadata, including EXIF orientation, so rotate manually when needed. Download the result or copy its Base64 data URI.
 
 BMP support covers uncompressed BI_RGB with a 40-byte BITMAPINFOHEADER, DWORD-aligned BGR24 or BGRA32 rows and either row direction. Output is bottom-up, with 24 bits for opaque pixels and 32 bits for transparency. The fourth byte carries straight alpha, which some BMP readers ignore. RLE and bitfields are unsupported.
 
@@ -165,7 +178,7 @@ The loopback API uses GET `/api/share/status` and POST `/api/share/{start,stage,
 - Probes contact the target you enter. HTTP uses GET and follows redirects. Each sample has a three-second network timeout. The success rate is a fraction and percentiles include failures. Try `file:go.mod`, `tcp://127.0.0.1:8088` or `dns://localhost`.
 - Disk scans skip symlinks. Duplicate detection groups by size, compares the first 4 KiB and confirms matches with full SHA-256. Savings are logical bytes and may overstate recoverable space for hard links. No files are deleted.
 - Archive inspection reads ZIP, TAR, gzip TAR and bzip2 TAR without extracting files. Limits include 10,000 entries and 16 MiB of expanded entry data. Encrypted ZIP and XZ compression are unsupported.
-- Ignore comparison uses root-level files, common glob rules and a check for explicitly excluded parent directories. It approximates the different ignore dialects. Regex warnings, flag detection, XOR rankings and log indicators are heuristics. JWT decoding leaves signatures unverified.
+- Ignore comparison uses root-level files, common glob rules and a check for explicitly excluded parent directories. It approximates the different ignore dialects. Regex warnings, flag detection, XOR rankings and log indicators are heuristics. JWT signatures remain unverified unless you supply a secret.
 - Linux port ownership depends on access to procfs. Windows uses `netstat -ano` and shows PIDs when available. Disk and process metrics are best effort.
 - Automatic memory cleanup always enforces a configurable cooldown window to prevent thrashing and never deletes files unless opt-in stale temp cleanup is enabled (restricted to old regular files owned by the current user directly inside the OS temp directory; symlinks and subdirectories are skipped). On Windows it trims working sets of accessible user processes via `EmptyWorkingSet`; on Linux, kernel `/proc/sys/vm/drop_caches` runs `sync` first and requires root/`CAP_SYS_ADMIN`, reporting a clear manual command when unprivileged.
 - On Linux ARM64 the stripped binary measured about 5.9 MiB with Go 1.22.12 and 7.1 MiB with Go 1.27.5. The overview used about 11 MiB RSS in a local run. Memory varies with input size and concurrency. The browser has its own memory footprint.

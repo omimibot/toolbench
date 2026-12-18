@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -21,6 +22,10 @@ import (
 
 type M = map[string]any
 type Request struct {
+	Host, Secret, Algorithm, Style, Format                 string
+	Port                                                   int
+	Payload                                                json.RawMessage
+	Precision                                              *int
 	Length, Count                                          int
 	Input, Other, Path, Data, Target, Mode, Expected, Crib string
 	Steps                                                  []string
@@ -62,7 +67,42 @@ func read(r Request) ([]byte, error) {
 	return b, e
 }
 
+func jwtMAC(alg, secret, input string) (string, error) {
+	f := map[string]func() hash.Hash{"HS256": sha256.New, "HS384": sha512.New384, "HS512": sha512.New}[alg]
+	if f == nil || secret == "" {
+		return "", errors.New("expected HS256, HS384 or HS512 and a nonempty secret")
+	}
+	mac := hmac.New(f, []byte(secret))
+	mac.Write([]byte(input))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
 func JWT(r Request) (M, error) {
+	if r.Mode == "sign" {
+		payload := r.Payload
+		if len(payload) > 0 && payload[0] == '"' {
+			var s string
+			if e := json.Unmarshal(payload, &s); e != nil {
+				return nil, e
+			}
+			payload = []byte(s)
+		}
+		if len(r.Payload) == 0 {
+			payload = []byte(r.Input)
+		}
+		var claims map[string]json.RawMessage
+		if json.Unmarshal(payload, &claims) != nil || claims == nil {
+			return nil, errors.New("expected a JSON object payload")
+		}
+		header, _ := json.Marshal(M{"alg": r.Algorithm, "typ": "JWT"})
+		enc := base64.RawURLEncoding.EncodeToString
+		input := enc(header) + "." + enc(payload)
+		sig, e := jwtMAC(r.Algorithm, r.Secret, input)
+		if e != nil {
+			return nil, e
+		}
+		return M{"token": input + "." + sig, "algorithm": r.Algorithm}, nil
+	}
 	p := strings.Split(strings.TrimSpace(r.Input), ".")
 	if len(p) != 3 {
 		return nil, errors.New("expected three JWT segments")
@@ -85,6 +125,16 @@ func JWT(r Request) (M, error) {
 					m["expiry"] = "expired"
 				}
 			}
+		}
+	}
+	if r.Secret != "" {
+		alg, _ := m["header"].(M)["alg"].(string)
+		sig, e := jwtMAC(alg, r.Secret, p[0]+"."+p[1])
+		valid := e == nil && hmac.Equal([]byte(sig), []byte(p[2]))
+		m["algorithm"], m["verified"] = alg, valid
+		m["signature"] = "invalid"
+		if valid {
+			m["signature"] = "verified"
 		}
 	}
 	return m, nil

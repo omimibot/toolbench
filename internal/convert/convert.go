@@ -37,6 +37,9 @@ func Inspect(b []byte) (image.Config, string, error) {
 }
 
 type Options struct {
+	WatermarkText         string `json:"watermark_text"`
+	WatermarkPos          string `json:"watermark_pos"`
+	WatermarkOpacity      int    `json:"watermark_opacity"`
 	Width, Height, Rotate int
 	Preserve              bool `json:"preserve_aspect"`
 	Horizontal            bool `json:"flip_horizontal"`
@@ -100,7 +103,7 @@ func Decode(data []byte, o Options) (*image.NRGBA, error) {
 	m := image.NewNRGBA(image.Rect(0, 0, c.Width, c.Height))
 	draw.Draw(m, m.Rect, src, image.Point{}, draw.Src)
 	if w == c.Width && h == c.Height && !o.Horizontal && !o.Vertical && !o.Grayscale && o.Rotate == 0 {
-		return m, nil
+		return m, watermark(m, o)
 	}
 	rect := image.Rect(0, 0, w, h)
 	if o.Rotate%180 != 0 {
@@ -135,7 +138,7 @@ func Decode(data []byte, o Options) (*image.NRGBA, error) {
 			dst.SetNRGBA(i, j, p)
 		}
 	}
-	return dst, nil
+	return dst, watermark(dst, o)
 }
 
 func sample(m *image.NRGBA, x, y float64) color.NRGBA {

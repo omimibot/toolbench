@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added DNS record lookup in System and public TLS certificate inspection in Analyze.
+- Added offline HS256, HS384 and HS512 JWT signing and optional signature verification. Existing decode-only requests still work.
+- Added Studio tools for SVG optimization and scanning, ASCII banners, string escaping and PDF metadata inspection. Image Converter now supports text watermarks.
+- Added a header star and Home shortcuts for favorites and the six most recent tools. Only tool IDs are saved for these lists.
+
 - Added QR Studio with PNG and SVG downloads, JSONPath queries, structural JSON comparisons and calculators for storage, transfer times, bitwise operations and IEEE-754 fields.
 - Added offline HTTP header grading, status and MIME lookup, keypair generation with OpenSSH export, and HMAC computation and verification in Analyze.
 - Added local FFmpeg transcoding and trimming with six fixed presets in Links → Media Fetcher.

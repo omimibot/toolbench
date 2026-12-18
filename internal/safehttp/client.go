@@ -27,7 +27,8 @@ func init() {
 	}
 }
 
-func public(a netip.Addr) bool {
+// Public reports whether an address is eligible for direct public network connections.
+func Public(a netip.Addr) bool {
 	if a.Zone() != "" {
 		return false
 	}
@@ -51,7 +52,7 @@ func Parse(raw string) (*url.URL, error) {
 	}
 	h := u.Hostname()
 	if a, e := netip.ParseAddr(h); e == nil {
-		if !public(a) || a.Is6() != strings.HasPrefix(u.Host, "[") {
+		if !Public(a) || a.Is6() != strings.HasPrefix(u.Host, "[") {
 			return nil, invalid
 		}
 	} else {
@@ -90,7 +91,7 @@ func (c *Client) resolve(ctx context.Context, raw string) (*url.URL, string, err
 		return nil, "", invalid
 	}
 	for _, ip := range ips {
-		if !public(ip) {
+		if !Public(ip) {
 			return nil, "", invalid
 		}
 	}
