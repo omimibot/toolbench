@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/omimibot/toolbench/internal/memory"
 	"github.com/omimibot/toolbench/internal/server"
 )
 
@@ -58,6 +60,11 @@ func Run(args []string, out, stderr io.Writer) int {
 	browser := f.Bool("open", false, "open default browser")
 	app := f.Bool("app", false, "launch standalone browser window")
 	no := f.Bool("no-open", false, "disable launch")
+	autoClean := f.Bool("autoclean", false, "enable background automatic memory cleanup")
+	memThreshold := f.Float64("mem-threshold", 0, "auto-clean RAM threshold percent (50-95)")
+	memInterval := f.Int("mem-interval", 0, "auto-clean periodic interval in minutes (1-1440)")
+	cleanNow := f.Bool("clean-now", false, "run one memory cleanup pass and exit")
+	dryRun := f.Bool("dry-run", false, "preview --clean-now without changing memory or removing files")
 	version := f.Bool("version", false, "show version")
 	if e := f.Parse(args); e == flag.ErrHelp {
 		return 0
@@ -68,9 +75,43 @@ func Run(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(out, "toolbench 0.1.0")
 		return 0
 	}
+	if *memThreshold != 0 && (*memThreshold < 50 || *memThreshold > 95) {
+		fmt.Fprintln(stderr, "invalid --mem-threshold: must be between 50 and 95")
+		return 2
+	}
+	if *memInterval != 0 && (*memInterval < 1 || *memInterval > 1440) {
+		fmt.Fprintln(stderr, "invalid --mem-interval: must be between 1 and 1440")
+		return 2
+	}
+
+	mgr := memory.NewManager(memory.WithPolicy(func(p *memory.Policy) {
+		if *autoClean {
+			p.Enabled = true
+		}
+		if *memThreshold != 0 {
+			p.ThresholdPercent = *memThreshold
+		}
+		if *memInterval != 0 {
+			p.IntervalMinutes = *memInterval
+			if *memThreshold != 0 {
+				p.Mode = "both"
+			} else if *autoClean {
+				p.Mode = "interval"
+			}
+		}
+	}))
+
+	if *cleanNow {
+		res := mgr.Clean(context.Background(), "cli", memory.CleanRequest{DryRun: *dryRun})
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	e := server.Serve(ctx, *addr, func(url string) {
+	e := server.ServeWithMemory(ctx, *addr, mgr, func(url string) {
 		fmt.Fprintln(out, url)
 		if !*no && (*app || *browser) {
 			if err := launch(url, *app); err != nil {

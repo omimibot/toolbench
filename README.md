@@ -29,13 +29,19 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | `--open` | Open the default browser. Linux uses `xdg-open`. |
 | `--app` | Try a Chrome, Chromium or Edge app window, then the default browser if no launcher starts. |
 | `--no-open` | Override both launch options. |
+| `--autoclean` | Enable background automatic memory cleanup on startup. |
+| `--mem-threshold 80` | Trigger auto-clean when host RAM usage reaches this percentage (`50`–`95`). |
+| `--mem-interval 30` | Run periodic auto-clean every N minutes (`1`–`1440`). |
+| `--clean-now` | Run one memory cleanup pass immediately, print JSON summary and exit. |
+| `--dry-run` | Preview `--clean-now` without modifying memory or deleting files. |
 | `--version` | Print the version and exit. |
 
 ## Workspaces
 
 | Workspace | What you can do | Related CLI |
 | --- | --- | --- |
-| Overview | Inspect host details, memory, disk space, listening ports and available tools | All seven |
+| Overview | Inspect host details, live RAM usage, quick memory clean, disk space, filterable listening ports and available tools | All seven |
+| Memory & Auto-Clean | Live RAM pressure chart, top memory processes, manual or dry-run cleanup, and background threshold/interval auto-clean policy | Built in |
 | Net & Probes | Check TCP, HTTP(S), DNS or files and chart up to 100 samples | waitkit |
 | CTF & Crypto | Chain encodings, ciphers and hashes, rank XOR candidates, drag a crib or inspect binary data | ctfkit |
 | Disk & Dupes | Find large directories and files, compare extensions and preview duplicates | dupsweep |
@@ -58,13 +64,14 @@ The Material Design 3 interface uses a navigation rail, tonal surfaces, pill ind
 - Archive inspection reads ZIP, TAR, gzip TAR and bzip2 TAR without extracting files. Limits include 10,000 entries and 16 MiB of expanded entry data. Encrypted ZIP and XZ compression are unsupported.
 - Ignore comparison uses root-level files, common glob rules and a check for explicitly excluded parent directories. It approximates the different ignore dialects. Regex warnings, flag detection, XOR rankings and log indicators are heuristics. JWT decoding leaves signatures unverified.
 - Linux port ownership depends on access to procfs. Windows uses `netstat -ano` and shows PIDs when available. Disk and process metrics are best effort.
+- Automatic memory cleanup always enforces a configurable cooldown window to prevent thrashing and never deletes files unless opt-in stale temp cleanup is enabled (restricted to old regular files owned by the current user directly inside the OS temp directory; symlinks and subdirectories are skipped). On Windows it trims working sets of accessible user processes via `EmptyWorkingSet`; on Linux, kernel `/proc/sys/vm/drop_caches` runs `sync` first and requires root/`CAP_SYS_ADMIN`, reporting a clear manual command when unprivileged.
 - On Linux ARM64 the stripped binary measured about 5.9 MiB with Go 1.22.12 and 7.1 MiB with Go 1.27.5. The overview used about 11 MiB RSS in a local run. Memory varies with input size and concurrency. The browser has its own memory footprint.
 
 ## Architecture and checks
 
-`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools`. The UI uses vanilla ES modules and local system fonts.
+`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` and `internal/memory`. The UI uses vanilla ES modules and local system fonts.
 
-GET `/api/system` and `/api/ports` return the overview. All other routes accept JSON POST requests. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. All other routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
 
 ```sh
 gofmt -l .

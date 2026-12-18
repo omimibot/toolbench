@@ -8,6 +8,8 @@ const esc = (s) =>
     .replaceAll('"', "&quot;");
 const paths = {
   Overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  Memory:
+    "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
   Network: "M2 12h5l3-8 4 16 3-8h5",
   CTF: "M8 5l-6 7 6 7m8-14 6 7-6 7M14 3l-4 18",
   Disk: "M3 14l3-10h12l3 10v6H3zm0 0h18M7 17h.1m3 0h.1",
@@ -26,13 +28,25 @@ const paths = {
   upload: "M12 16V3m-5 5 5-5 5 5M3 15v6h18v-6",
   play: "M7 4l12 8-12 8z",
   plus: "M12 4v16M4 12h16",
+  clean: "M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM5 18l.9 2.1L8 21l-2.1.9L5 24l-.9-2.1L2 21l2.1-.9z",
+  shield: "M12 2l7 3v6q0 6.5-7 10.5Q5 17.5 5 11V5z",
 };
 const icon = (k) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
 const badge = (k) => `<span class="badge">${icon(k)}</span>`;
-const pages = ["Overview", "Network", "CTF", "Disk", "Logs", "Security", "Dev"];
+const pages = [
+  "Overview",
+  "Memory",
+  "Network",
+  "CTF",
+  "Disk",
+  "Logs",
+  "Security",
+  "Dev",
+];
 const titles = [
   "Overview",
+  "Memory & Auto-Clean",
   "Net & Probes",
   "CTF & Crypto",
   "Disk & Dupes",
@@ -41,6 +55,7 @@ const titles = [
   "Dev Studio",
 ];
 const groups = [
+  [],
   [],
   ["Latency probe"],
   ["Recipe", "Auto decode", "XOR & crib", "Binary inspector"],
@@ -52,7 +67,7 @@ const groups = [
 const api = async (path, data) => {
   const res = await fetch(
     "/api/" + path,
-    data
+    data !== undefined
       ? {
           method: "POST",
           headers: {
@@ -67,13 +82,13 @@ const api = async (path, data) => {
   if (!res.ok) throw Error(result.error);
   return result;
 };
-let timer;
+let timer, memPollTimer;
 function snack(msg) {
   const a = $("aside");
   a.textContent = msg;
   a.hidden = false;
   clearTimeout(timer);
-  timer = setTimeout(() => (a.hidden = true), 2600);
+  timer = setTimeout(() => (a.hidden = true), 3000);
 }
 function theme() {
   root.classList.toggle("dark", localStorage.dark === "true");
@@ -116,8 +131,9 @@ for (const d of [colors, palette])
 function commands() {
   const list = $("#palette section");
   list.replaceChildren();
+  const defaults = ["Overview & ports", "Auto memory cleaner"];
   groups.forEach((g, i) =>
-    (g.length ? g : ["Overview & ports"]).forEach((label, j) => {
+    (g.length ? g : [defaults[i] || titles[i]]).forEach((label, j) => {
       if (
         !(titles[i] + " " + label)
           .toLowerCase()
@@ -151,6 +167,7 @@ document.addEventListener("keydown", (e) => {
     $("#palette button")?.click();
 });
 const fmt = (n) => {
+  n = Number(n) || 0;
   let i = 0;
   while (n >= 1024 && i < 4) {
     n /= 1024;
@@ -158,6 +175,7 @@ const fmt = (n) => {
   }
   return Number(n.toFixed(1)) + " " + ["B", "KB", "MB", "GB", "TB"][i];
 };
+const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString() : "—");
 const table = (headers, rows) =>
   `<div class="scroll"><table><thead><tr>${headers.map((h) => "<th>" + h + "</th>").join("")}</tr></thead><tbody>${rows.map((row) => "<tr>" + row.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")}</tbody></table>${rows.length ? "" : "<p>No matching entries</p>"}</div>`;
 const art = `<svg class="art" viewBox="0 0 180 164" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
@@ -165,17 +183,30 @@ const art = `<svg class="art" viewBox="0 0 180 164" fill="none" stroke="currentC
 <path d="M12 110l78 40 79-40-79-40z" fill="currentColor" opacity=".14"/>
 ${[74, 50, 26].map((y) => `<g transform="translate(36 ${y})"><path d="M0 24 53 0l53 24v18L53 68 0 42z" fill="var(--primary-container)"/><path d="M53 50l53-26v18L53 68z" fill="currentColor" opacity=".48"/><path d="M0 24l53 26 53-26M53 50v18M8 37l20 10"/><circle cx="44" cy="55" r="2" fill="currentColor"/></g>`).join("")}
 <path d="M26 32h12m-6-6v12M150 123h12m-6-6v12"/><circle cx="15" cy="55" r="3"/><circle cx="170" cy="17" r="3"/></svg>`;
+
 async function overview(el) {
-  const [s, { ports }] = await Promise.all([api("system"), api("ports")]);
+  const [s, { ports }, mem] = await Promise.all([
+    api("system"),
+    api("ports"),
+    api("memory/status"),
+  ]);
   const d = s.disks?.[0],
     used = d ? 100 * (1 - d.available / d.total) : 0;
+  const snap = mem.snapshot,
+    pol = mem.policy;
   if (!el.isConnected) return;
   $("#updated").innerHTML =
     '<i class="dot"></i>Updated ' + new Date().toLocaleTimeString();
+  const memHeadline = snap.total_bytes
+    ? `${snap.used_percent}<small>% RAM used</small>`
+    : `${fmt(s.rss).replace(" ", " <small>")}</small>`;
+  const memSub = snap.total_bytes
+    ? `${fmt(snap.available_bytes)} free of ${fmt(snap.total_bytes)} · app ${fmt(s.rss)}`
+    : `Go heap · ${fmt(s.heap)}`;
   el.innerHTML = `<div class="stats"><article class="host"><h2>${badge("host")}Local host</h2><b>${esc(s.hostname)}</b><p class="spec">${s.os === "linux" ? "Linux" : "Windows"} · ${s.arch} · ${s.cpus} CPUs<br>${s.go}</p>${art}</article>
-<article><h2>${badge("memory")}Process memory</h2><div class="metric">${fmt(s.rss).replace(" ", " <small>")}</small></div><p>Go heap · ${fmt(s.heap)}</p></article>
+<article><div class="between"><h2>${badge("memory")}Memory</h2><span class="tag ${pol.enabled ? "good" : "off"}">${pol.enabled ? "Auto · ≥" + pol.threshold_percent + "%" : "Auto OFF"}</span></div><div class="metric">${memHeadline}</div>${snap.total_bytes ? `<progress max="100" value="${snap.used_percent}"></progress>` : ""}<p>${memSub}</p><div class="row"><button class="tonal compact-btn" id="quick-clean">${icon("clean")}Clean now</button><button class="outline compact-btn" id="open-memory">Manage</button></div></article>
 <article><h2>${badge("Disk")}Disk usage</h2><div class="metric">${Math.round(used)}<small>% used</small></div><progress max="100" value="${used}"></progress><p>${d ? fmt(d.available) + " free of " + fmt(d.total) : "Unavailable"}</p></article></div>
-<div class="bottom"><article class="stack"><div class="between"><h2>${icon("ports")}Listening ports <span class="tag">${ports.length}</span></h2><div id="filters" class="row"></div></div><div id="ports"></div></article>
+<div class="bottom"><article class="stack"><div class="between"><h2>${icon("ports")}Listening ports <span class="tag">${ports.length}</span></h2><div class="row"><input class="search-inline" id="port-search" placeholder="Filter port or process" aria-label="Filter listening ports" /><div id="filters" class="row"></div></div></div><div id="ports"></div></article>
 <article class="stack"><h2>${icon("Dev")}Companion tools</h2><div class="tools">${Object.entries(
     s.tools,
   )
@@ -185,12 +216,39 @@ async function overview(el) {
     )
     .join("")}</div></article></div>
 <details><summary>System details</summary><pre>${esc(s.cwd)}\n${esc(s.disks?.map((v) => v.path + " · " + fmt(v.available) + " free of " + fmt(v.total)).join("\n"))}</pre></details>`;
-  function filter(key) {
+  $("#open-memory").onclick = () => go(1);
+  $("#quick-clean").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const { result } = await api("memory/clean", {});
+      snack(
+        result.reclaimed_bytes > 0
+          ? `Reclaimed ${fmt(result.reclaimed_bytes)} (${result.actions.join(", ")})`
+          : `Cleanup complete (${result.actions.join(", ")})`,
+      );
+      overview(el);
+    } catch (err) {
+      snack(err.message);
+      btn.disabled = false;
+    }
+  };
+  let protoKey = 0;
+  function filter(key = protoKey) {
+    protoKey = key;
+    const q = ($("#port-search")?.value || "").trim().toLowerCase();
     chips($("#filters"), ["All", "TCP", "UDP"], key, filter);
     $("#ports").innerHTML = table(
       ["Port", "Protocol", "Address", "Process", "PID"],
       ports
         .filter((p) => !key || p.Protocol === ["", "TCP", "UDP"][key])
+        .filter(
+          (p) =>
+            !q ||
+            String(p.Port).includes(q) ||
+            (p.Process || "").toLowerCase().includes(q) ||
+            (p.Address || "").toLowerCase().includes(q),
+        )
         .map((p) => [
           `<code>${p.Port}</code>`,
           `<span class="tag ${p.Protocol === "UDP" ? "udp" : ""}">${p.Protocol}</span>`,
@@ -200,12 +258,292 @@ async function overview(el) {
         ]),
     );
   }
+  $("#port-search").oninput = () => filter(protoKey);
   filter(0);
 }
+
+function renderMemoryView(el) {
+  let live = true,
+    dirty = false,
+    mode = "threshold",
+    latest = null;
+
+  el.innerHTML = `<div id="mem-stats" class="stats"></div>
+<article class="stack mem-chart-card"><div class="between"><h2>${icon("Memory")}Live memory pressure</h2><div class="row"><button class="chip active" id="mem-live">Live 3s</button><button class="outline compact-btn" id="mem-preview">Preview dry run</button><button class="primary compact-btn" id="mem-clean-now">${icon("clean")}Clean now</button></div></div><div id="mem-chart"></div></article>
+<div class="grid">
+  <article><form class="stack" id="mem-form">
+    <h2>${icon("shield")}Auto-clean policy</h2>
+    <div class="toggle-row"><div><strong>Automatic memory cleanup</strong><p>Monitor RAM usage in the background and reclaim safely</p></div><label class="switch"><input type="checkbox" name="enabled" role="switch" /><span></span></label></div>
+    <div><p class="field-caption">Trigger mode</p><div class="row" id="mem-modes"></div></div>
+    <div class="field-grid">
+      <label>Threshold (% RAM)<input type="number" name="threshold_percent" min="50" max="95" step="1" /></label>
+      <label>Interval (minutes)<input type="number" name="interval_minutes" min="1" max="1440" /></label>
+      <label>Poll interval (sec)<input type="number" name="poll_seconds" min="5" max="300" /></label>
+      <label>Cooldown (sec)<input type="number" name="cooldown_seconds" min="15" max="3600" /></label>
+    </div>
+    <div class="toggle-row"><div><strong>Trim process working sets</strong><p id="hint-trim">Windows EmptyWorkingSet on accessible user processes</p></div><label class="switch"><input type="checkbox" name="trim_processes" role="switch" /><span></span></label></div>
+    <div class="toggle-row"><div><strong>Drop Linux kernel caches</strong><p id="hint-drop">Runs sync then writes /proc/sys/vm/drop_caches (root required)</p></div><label class="switch"><input type="checkbox" name="drop_caches" role="switch" /><span></span></label></div>
+    <div class="field-grid">
+      <label>Linux drop_caches level<select name="drop_caches_level"><option value="1">1 · PageCache</option><option value="2">2 · Dentries & inodes</option><option value="3">3 · All clean caches</option></select></label>
+      <label>Temp min age (minutes)<input type="number" name="temp_min_age_minutes" min="5" max="43200" /></label>
+    </div>
+    <div class="toggle-row"><div><strong>Clean stale temp files</strong><p id="hint-temp">Opt-in: removes only old regular files in the OS temp folder</p></div><label class="switch"><input type="checkbox" name="clean_temp" role="switch" /><span></span></label></div>
+    <label>Excluded processes (comma-separated)<input name="exclude_processes" placeholder="explorer.exe, Code.exe, toolbench" /></label>
+    <div id="mem-cap-note" class="mem-note" hidden></div>
+    <div class="row"><button class="primary" type="submit" id="mem-save">Save policy</button><button class="tonal" type="button" id="mem-reset-dirty" hidden>Discard edits</button></div>
+  </form></article>
+  <div class="stack">
+    <article class="stack"><div class="between"><h2>${icon("host")}Top memory processes</h2><input class="search-inline" id="proc-search" placeholder="Filter PID or process" aria-label="Filter processes" /></div><div id="mem-procs"></div></article>
+    <article class="stack"><div class="between"><h2>${icon("Logs")}Cleanup history</h2><span class="tag" id="mem-hist-count">0 runs</span></div><div id="mem-last-notes"></div><div id="mem-history"></div></article>
+  </div>
+</div>`;
+
+  const form = $("#mem-form");
+  const modes = ["threshold", "interval", "both"];
+  const modeLabels = ["Threshold", "Interval", "Both"];
+
+  function drawModes() {
+    chips(
+      $("#mem-modes"),
+      modeLabels,
+      Math.max(0, modes.indexOf(mode)),
+      (idx) => {
+        mode = modes[idx];
+        dirty = true;
+        $("#mem-reset-dirty").hidden = false;
+        drawModes();
+      },
+    );
+  }
+
+  function fillForm(p, caps) {
+    mode = p.mode || "threshold";
+    drawModes();
+    form.enabled.checked = !!p.enabled;
+    form.threshold_percent.value = p.threshold_percent;
+    form.interval_minutes.value = p.interval_minutes;
+    form.poll_seconds.value = p.poll_seconds;
+    form.cooldown_seconds.value = p.cooldown_seconds;
+    form.trim_processes.checked = !!p.trim_processes;
+    form.drop_caches.checked = !!p.drop_caches;
+    form.drop_caches_level.value = String(p.drop_caches_level || 1);
+    form.clean_temp.checked = !!p.clean_temp;
+    form.temp_min_age_minutes.value = p.temp_min_age_minutes;
+    form.exclude_processes.value = (p.exclude_processes || []).join(", ");
+    if (caps?.temp_dir) {
+      $("#hint-temp").textContent =
+        "Opt-in: removes only old regular files inside " + caps.temp_dir;
+    }
+    if (caps?.privilege_note) {
+      $("#mem-cap-note").textContent = caps.privilege_note;
+      $("#mem-cap-note").hidden = false;
+    }
+    dirty = false;
+    $("#mem-reset-dirty").hidden = true;
+  }
+
+  function readForm() {
+    return {
+      enabled: form.enabled.checked,
+      mode,
+      threshold_percent: Number(form.threshold_percent.value),
+      interval_minutes: Number(form.interval_minutes.value),
+      poll_seconds: Number(form.poll_seconds.value),
+      cooldown_seconds: Number(form.cooldown_seconds.value),
+      trim_processes: form.trim_processes.checked,
+      drop_caches: form.drop_caches.checked,
+      drop_caches_level: Number(form.drop_caches_level.value),
+      clean_temp: form.clean_temp.checked,
+      temp_min_age_minutes: Number(form.temp_min_age_minutes.value),
+      exclude_processes: form.exclude_processes.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+  }
+
+  function renderProcs(procs) {
+    const q = ($("#proc-search")?.value || "").trim().toLowerCase();
+    const list = (procs || []).filter(
+      (p) =>
+        !q ||
+        String(p.pid).includes(q) ||
+        (p.name || "").toLowerCase().includes(q),
+    );
+    $("#mem-procs").innerHTML = table(
+      ["PID", "Process", "RSS", "% RAM"],
+      list.map((p) => [
+        `<code>${p.pid}</code>`,
+        esc(p.name),
+        fmt(p.rss_bytes),
+        p.percent.toFixed(1) + "%",
+      ]),
+    );
+  }
+
+  function paint(st, forceForm = false) {
+    if (!el.isConnected) return;
+    latest = st;
+    const snap = st.snapshot,
+      pol = st.policy,
+      stats = st.stats;
+    if ($("#updated")) {
+      $("#updated").innerHTML =
+        '<i class="dot"></i>Updated ' + new Date().toLocaleTimeString();
+    }
+    const cacheBits = [];
+    if (snap.cached_bytes) cacheBits.push("Cache " + fmt(snap.cached_bytes));
+    if (snap.buffers_bytes) cacheBits.push("Buf " + fmt(snap.buffers_bytes));
+    if (snap.reclaimable_bytes)
+      cacheBits.push("Slab " + fmt(snap.reclaimable_bytes));
+    if (snap.swap_total_bytes)
+      cacheBits.push(
+        `Swap ${fmt(snap.swap_used_bytes)}/${fmt(snap.swap_total_bytes)}`,
+      );
+    if (snap.psi_some_avg10)
+      cacheBits.push(`PSI ${snap.psi_some_avg10.toFixed(2)}`);
+
+    const modeDesc =
+      pol.mode === "threshold"
+        ? `Threshold ≥ ${pol.threshold_percent}%`
+        : pol.mode === "interval"
+          ? `Every ${pol.interval_minutes} min`
+          : `≥ ${pol.threshold_percent}% or every ${pol.interval_minutes}m`;
+
+    $("#mem-stats").innerHTML = `<article class="host">
+      <h2>${badge("memory")}System RAM</h2>
+      <div class="metric">${snap.total_bytes ? snap.used_percent.toFixed(1) + "<small>% used</small>" : "N/A"}</div>
+      ${snap.total_bytes ? `<progress max="100" value="${snap.used_percent}"></progress>` : ""}
+      <p class="spec">${snap.total_bytes ? `${fmt(snap.available_bytes)} free of ${fmt(snap.total_bytes)}` : "Host metrics unavailable"}${cacheBits.length ? "<br>" + esc(cacheBits.join(" · ")) : ""}</p>
+    </article>
+    <article>
+      <div class="between"><h2>${badge("shield")}Auto-clean guard</h2><span class="tag ${pol.enabled ? "good" : "off"}">${pol.enabled ? "Active" : "Paused"}</span></div>
+      <div class="metric">${fmt(stats.total_reclaimed_bytes).replace(" ", " <small>")}</small></div>
+      <p>${modeDesc} · ${stats.total_runs} runs (${stats.auto_runs} auto)${stats.cooldown_remaining_sec ? ` · cooldown ${stats.cooldown_remaining_sec}s` : ""}</p>
+    </article>
+    <article>
+      <h2>${badge("host")}Toolbench footprint</h2>
+      <div class="metric">${fmt(snap.process_rss_bytes).replace(" ", " <small>")}</small></div>
+      <p>Go heap ${fmt(snap.process_heap_bytes)} · in-use ${fmt(snap.process_heap_inuse)} · temp freed ${fmt(stats.total_temp_freed_bytes)}</p>
+    </article>`;
+
+    const vals = (st.samples || []).map((s) => s.used_percent);
+    $("#mem-chart").innerHTML = vals.length
+      ? chart(vals, `RAM usage % (latest ${vals[vals.length - 1].toFixed(1)}%)`)
+      : "<p>Collecting memory samples…</p>";
+
+    if (forceForm || !dirty) fillForm(pol, snap.capabilities);
+    renderProcs(snap.top_processes);
+
+    const hist = st.history || [];
+    $("#mem-hist-count").textContent = `${hist.length} recent`;
+    const latestNotes = hist[0]?.notes || [];
+    $("#mem-last-notes").innerHTML = latestNotes.length
+      ? `<div class="mem-note">${latestNotes.map(esc).join("<br>")}</div>`
+      : "";
+    $("#mem-history").innerHTML = table(
+      ["Time", "Trigger", "RAM %", "Reclaimed", "Temp", "Actions"],
+      hist.map((h) => [
+        fmtTime(h.timestamp),
+        `<span class="tag ${h.dry_run ? "off" : h.trigger === "threshold" || h.trigger === "interval" ? "good" : ""}">${esc(h.trigger)}</span>`,
+        `${h.before_used_percent.toFixed(1)}% → ${h.after_used_percent.toFixed(1)}%`,
+        fmt(h.reclaimed_bytes),
+        h.temp_files_removed
+          ? `${h.temp_files_removed} (${fmt(h.temp_freed_bytes)})`
+          : "—",
+        esc((h.actions || []).join(", ")),
+      ]),
+    );
+  }
+
+  async function refresh(forceForm = false) {
+    try {
+      paint(await api("memory/status"), forceForm);
+    } catch (err) {
+      if (el.isConnected) snack(err.message);
+    }
+  }
+
+  async function runClean(dryRun) {
+    const btn = dryRun ? $("#mem-preview") : $("#mem-clean-now");
+    btn.disabled = true;
+    try {
+      const p = readForm();
+      const resp = await api("memory/clean", {
+        dry_run: dryRun,
+        trim_processes: p.trim_processes,
+        drop_caches: p.drop_caches,
+        drop_caches_level: p.drop_caches_level,
+        clean_temp: p.clean_temp,
+        temp_min_age_minutes: p.temp_min_age_minutes,
+        exclude_processes: p.exclude_processes,
+      });
+      paint(resp.status);
+      const r = resp.result;
+      snack(
+        dryRun
+          ? `Dry run: ${r.processes_trimmed} procs eligible, ${r.temp_files_removed} temp files (${fmt(r.temp_freed_bytes)})`
+          : `Cleaned: ${fmt(r.reclaimed_bytes)} RAM, ${fmt(r.temp_freed_bytes)} temp (${r.duration_ms} ms)`,
+      );
+    } catch (err) {
+      snack(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  form.oninput = () => {
+    dirty = true;
+    $("#mem-reset-dirty").hidden = false;
+  };
+  form.onchange = form.oninput;
+  $("#mem-reset-dirty").onclick = () => {
+    if (latest) fillForm(latest.policy, latest.snapshot.capabilities);
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const saveBtn = $("#mem-save");
+    saveBtn.disabled = true;
+    try {
+      const st = await api("memory/policy", readForm());
+      paint(st, true);
+      snack(
+        st.policy.enabled
+          ? `Auto-clean enabled (${st.policy.mode})`
+          : "Auto-clean policy saved (paused)",
+      );
+    } catch (err) {
+      snack(err.message);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  };
+  $("#mem-clean-now").onclick = () => runClean(false);
+  $("#mem-preview").onclick = () => runClean(true);
+  $("#proc-search").oninput = () => {
+    if (latest) renderProcs(latest.snapshot.top_processes);
+  };
+  $("#mem-live").onclick = (e) => {
+    live = !live;
+    e.currentTarget.classList.toggle("active", live);
+    e.currentTarget.textContent = live ? "Live 3s" : "Paused";
+  };
+
+  refresh(true);
+  memPollTimer = setInterval(() => {
+    if (!el.isConnected) {
+      clearInterval(memPollTimer);
+      return;
+    }
+    if (live) refresh(false);
+  }, 3000);
+}
+
 function chips(el, labels, active, fn) {
   el.replaceChildren();
   labels.forEach((v, n) => {
     const b = document.createElement("button");
+    b.type = "button";
     b.textContent = v;
     b.className = "chip" + (active === n ? " active" : "");
     b.onclick = () => fn(n);
@@ -540,26 +878,27 @@ function tool(el, i, j) {
   };
 }
 function go(i = 0, j = 0) {
+  clearInterval(memPollTimer);
   const nav = $("nav");
-  chips(
-    nav,
-    ["Overview", "Network", "CTF", "Disk", "Logs", "Security", "Dev"],
-    i,
-    (k) => go(k),
-  );
+  chips(nav, pages, i, (k) => go(k));
   Array.from(nav.children).forEach((b, k) => {
     b.classList.remove("chip");
     b.innerHTML = "<span>" + icon(pages[k]) + "</span>" + b.textContent;
     b.title = titles[k];
   });
+  const showRefresh = i === 0 || i === 1;
   $("main").innerHTML =
-    `<div class="wrap"><div class="between title"><h1>${titles[i]}</h1>${i ? "" : `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>`}</div><div class="row tabs"></div><div id="view"></div></div>`;
+    `<div class="wrap"><div class="between title"><h1>${titles[i]}</h1>${showRefresh ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div><div class="row tabs"></div><div id="view"></div></div>`;
   const view = $("#view");
-  if (!i) {
+  if (i === 0) {
     $(".tabs").remove();
-    $("#refresh").onclick = () => go();
+    $("#refresh").onclick = () => go(0);
     view.innerHTML = "<progress></progress>";
     overview(view).catch((e) => (view.textContent = e.message));
+  } else if (i === 1) {
+    $(".tabs").remove();
+    $("#refresh").onclick = () => go(1);
+    renderMemoryView(view);
   } else {
     if (groups[i].length > 1) chips($(".tabs"), groups[i], j, (k) => go(i, k));
     tool(view, i, j);

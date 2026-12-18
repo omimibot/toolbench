@@ -57,7 +57,7 @@ func TestMiddleware(t *testing.T) {
 
 func TestEmbedded(t *testing.T) {
 	h := New(host)
-	for path, parts := range map[string][]string{"/": {"toolbench-token", "/styles/md3.css", "/js/app.js", "dialog"}, "/styles/md3.css": {"--surface-container-lowest", "--primary-container", "--error-container", "--outline-variant", "56px", "32px"}, "/js/app.js": {"X-Toolbench-Token", "localStorage", "Google Blue", "Forest Green", "CTF", "Network", "Security", "Dev Studio"}} {
+	for path, parts := range map[string][]string{"/": {"toolbench-token", "/styles/md3.css", "/js/app.js", "dialog"}, "/styles/md3.css": {"--surface-container-lowest", "--primary-container", "--error-container", "--outline-variant", ".switch", ".tonal", "56px", "32px"}, "/js/app.js": {"X-Toolbench-Token", "localStorage", "Google Blue", "Forest Green", "Memory & Auto-Clean", "CTF", "Network", "Security", "Dev Studio"}} {
 		w := request(h, "GET", path, host, "", "", "")
 		for _, v := range parts {
 			if !strings.Contains(w.Body.String(), v) {
@@ -70,11 +70,29 @@ func TestEmbedded(t *testing.T) {
 func TestRoutes(t *testing.T) {
 	h := New(host)
 	key := session(t, h)
-	for _, k := range []string{"system", "ports"} {
+	for _, k := range []string{"system", "ports", "memory/status"} {
 		w := request(h, "GET", "/api/"+k, host, "", "", "")
 		if w.Code != 200 || !json.Valid(w.Body.Bytes()) {
 			t.Fatal(k)
 		}
+	}
+	if w := request(h, "POST", "/api/memory/policy", host, "http://"+host, key, `{"enabled":true,"mode":"both","threshold_percent":82,"interval_minutes":20,"poll_seconds":15,"cooldown_seconds":90,"trim_processes":false,"drop_caches":false,"drop_caches_level":1,"clean_temp":false,"temp_min_age_minutes":60,"exclude_processes":["toolbench"]}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"enabled":true`) {
+		t.Fatal("memory policy update:", w.Code, w.Body.String())
+	}
+	if w := request(h, "POST", "/api/memory/policy", host, "http://"+host, key, `{"threshold_percent":10}`); w.Code != 400 {
+		t.Fatal("expected 400 for invalid threshold:", w.Code)
+	}
+	if w := request(h, "POST", "/api/memory/policy", host, "http://"+host, key, `{"bogus":true}`); w.Code != 400 {
+		t.Fatal("expected 400 for unknown field:", w.Code)
+	}
+	if w := request(h, "POST", "/api/memory/clean", host, "http://"+host, key, `{"dry_run":true}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"dry_run":true`) {
+		t.Fatal("memory clean dry_run:", w.Code, w.Body.String())
+	}
+	if w := request(h, "POST", "/api/memory/clean", host, "http://"+host, key, `{"drop_caches_level":9}`); w.Code != 400 {
+		t.Fatal("expected 400 for invalid drop_caches_level:", w.Code)
+	}
+	if w := request(h, "POST", "/api/memory/clean", host, "http://"+host, "", `{}`); w.Code != 403 {
+		t.Fatal("expected 403 without token:", w.Code)
 	}
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)

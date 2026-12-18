@@ -5,4 +5,6 @@
 - Added seven embedded workspaces for system inspection, readiness checks, CTF recipes, disk analysis, log triage, security reviews and developer utilities.
 - Added loopback-only serving, per-session request tokens and browser or standalone app launch on Linux and Windows.
 - Added keyboard search, persistent Material 3 themes, file uploads and local file processing.
+- Added a dedicated **Memory & Auto-Clean** workspace and background scheduler supporting live RAM pressure charts, top memory processes, dry-run previews, cooldown-guarded threshold/interval automatic cleanup, Windows `EmptyWorkingSet` trimming, Linux `sync` + `/proc/sys/vm/drop_caches`, opt-in stale temp cleanup, persistent policies, and `--autoclean` / `--clean-now` CLI flags.
+- Added host RAM metrics, quick memory cleanup, and inline port/process filtering to the Overview workspace.
 - Added standard-library tests and a Linux and Windows CI matrix.

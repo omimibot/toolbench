@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omimibot/toolbench/internal/memory"
 	"github.com/omimibot/toolbench/internal/tools"
 )
 
@@ -23,6 +24,14 @@ var assets embed.FS
 
 // New creates a fresh session for the exact host:port returned by the listener.
 func New(host string) http.Handler {
+	return NewWithMemory(host, memory.NewManager(memory.WithConfigPath(""), memory.WithSettleDelay(0)))
+}
+
+// NewWithMemory creates a fresh session bound to a specific memory manager.
+func NewWithMemory(host string, mgr *memory.Manager) http.Handler {
+	if mgr == nil {
+		mgr = memory.NewManager(memory.WithConfigPath(""), memory.WithSettleDelay(0))
+	}
 	var key [32]byte
 	if _, e := rand.Read(key[:]); e != nil {
 		panic(e)
@@ -43,7 +52,40 @@ func New(host string) http.Handler {
 	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
 		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
 	}
+	mux.HandleFunc("GET /api/memory/status", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, mgr.Status())
+	})
+	mux.HandleFunc("POST /api/memory/policy", func(w http.ResponseWriter, r *http.Request) {
+		p := mgr.Policy()
+		if !decodeStrict(w, r, 1<<20, &p) {
+			return
+		}
+		if _, err := mgr.UpdatePolicy(p); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		reply(w, 200, mgr.Status())
+	})
 	slots := make(chan struct{}, 4)
+	mux.HandleFunc("POST /api/memory/clean", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			fail(w, 429, "busy")
+			return
+		}
+		var req memory.CleanRequest
+		if !decodeStrict(w, r, 1<<20, &req) {
+			return
+		}
+		if err := memory.ValidateCleanRequest(req); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		res := mgr.Clean(r.Context(), "manual", req)
+		reply(w, 200, tools.M{"result": res, "status": mgr.Status()})
+	})
 	for path, f := range map[string]tools.Handler{
 		"probe":            nil,
 		"ctf/chain":        tools.Chain,
@@ -110,6 +152,26 @@ func New(host string) http.Handler {
 	})
 }
 
+func decodeStrict(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) bool {
+	body, err := io.ReadAll(io.LimitReader(http.MaxBytesReader(w, r.Body, maxBytes), maxBytes+1))
+	if err != nil || int64(len(body)) > maxBytes {
+		fail(w, 400, "invalid or oversized JSON request")
+		return false
+	}
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" || trimmed == "null" {
+		fail(w, 400, "invalid or oversized JSON request")
+		return false
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if dec.Decode(dst) != nil || dec.Decode(new(any)) != io.EOF {
+		fail(w, 400, "invalid or oversized JSON request")
+		return false
+	}
+	return true
+}
+
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -117,7 +179,12 @@ func reply(w http.ResponseWriter, status int, v any) {
 }
 
 func fail(w http.ResponseWriter, status int, msg string) { reply(w, status, tools.M{"error": msg}) }
+
 func Serve(ctx context.Context, addr string, ready func(string)) error {
+	return ServeWithMemory(ctx, addr, memory.NewManager(), ready)
+}
+
+func ServeWithMemory(ctx context.Context, addr string, mgr *memory.Manager, ready func(string)) error {
 	h, _, e := net.SplitHostPort(addr)
 	if e != nil || h != "127.0.0.1" {
 		return fmt.Errorf("use 127.0.0.1:port")
@@ -126,8 +193,12 @@ func Serve(ctx context.Context, addr string, ready func(string)) error {
 	if e != nil {
 		return e
 	}
+	if mgr == nil {
+		mgr = memory.NewManager()
+	}
+	mgr.Start(ctx)
 	host := l.Addr().String()
-	s := http.Server{Handler: New(host), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	s := http.Server{Handler: NewWithMemory(host, mgr), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(l) }()
 	ready("http://" + host)
