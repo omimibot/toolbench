@@ -49,13 +49,25 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Disk & Dupes | Find large directories and files, compare extensions and preview duplicates | dupsweep |
 | Logs & Forensics | Triage text, JSONL, logfmt and gzip logs, group errors and rank suspicious IPs | siftlog |
 | Security Suite | Check regexes, audit archives and compare ignore rules | reproof, unpackguard, ignoreproof |
-| Dev Studio | Decode JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
+| Studio | Convert images, assemble PDFs, pin images, decode JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
 
 The tools run in Go. The overview checks PATH for companion commands. The regex checker runs `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
 
 Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SGVsbG8=`, add `b64d` and `to_hex`, then run the recipe to get `48656c6c6f`. Click a step to remove it. Edit the operation field to supply a rotation or XOR key. End binary recipes with `to_hex` or `b64e` to preserve arbitrary bytes in text output.
 
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
+
+## Studio
+
+**Image Converter** accepts PNG, JPEG, GIF (first frame) and BMP. Resize before flipping or rotating clockwise. A single dimension preserves proportions. JPEG uses a white background and quality 1–100. GIF uses binary transparency. Re-encoding removes metadata, including EXIF orientation, so rotate manually when needed. Download the result or copy its Base64 data URI.
+
+BMP support covers uncompressed BI_RGB with a 40-byte BITMAPINFOHEADER, DWORD-aligned BGR24 or BGRA32 rows and either row direction. Output is bottom-up, with 24 bits for opaque pixels and 32 bits for transparency. The fourth byte carries straight alpha, which some BMP readers ignore. RLE and bitfields are unsupported.
+
+**Images to PDF** uses the displayed order for 1–50 pages. Auto size uses one point per pixel plus margins. Choose A4 or Letter for fixed paper, then contain to show the whole image or fill to crop at the margins. JPEG streams can pass through unchanged when quality, resizing and metadata stripping are omitted from the API request. The UI defaults to stripping metadata and JPEG quality 90.
+
+**Pin Image** accepts a file or Ctrl+V. Adjust the preview and choose Document Picture-in-Picture in a supporting browser, or use the native window. Windows uses Win32. Linux needs Python 3 with Tk and a working display. Native pins use a private temporary PNG, removed when the helper exits while the server is running. Drag to move, scroll to zoom and use Esc, right-click or double-click to close. On Windows, + and − adjust opacity. The internal helper accepts `--pin-window` with a staged path, `--pin-opacity` (20–100) and `--pin-title`.
+
+Each input and staged pin PNG is limited to 16 MiB. Images and resize targets are limited to 8192 pixels per side and 25 million pixels. PDF uploads allow 64 MiB total and a 512 MiB processing budget calculated from encoded size plus eight bytes per source and output pixel. One Studio job runs at a time, separately from the small tools.
 
 ## Links · 万链合一
 

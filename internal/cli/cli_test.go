@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +34,14 @@ func TestCleanNowCLI(t *testing.T) {
 	}
 	if payload["dry_run"] != true {
 		t.Fatalf("expected dry_run=true, got %+v", payload)
+	}
+}
+
+func TestPinBeforeStartup(t *testing.T) {
+	for _, path := range []string{"", "ordinary.png"} {
+		var out, err bytes.Buffer
+		if Run([]string{"--pin-window", path, "--version"}, &out, &err) != 1 || out.Len() > 0 || !strings.Contains(err.String(), "pin") {
+			t.Fatal(out.String(), err.String())
+		}
 	}
 }

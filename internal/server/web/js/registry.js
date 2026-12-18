@@ -54,6 +54,9 @@ export const workspaces = [
     label: "Studio",
     icon: "Dev",
     tools: [
+      { id: "image", label: "Image Converter" },
+      { id: "pdf", label: "Images to PDF" },
+      { id: "pin", label: "Pin Image" },
       {
         id: "jwt",
         label: "JWT",

@@ -48,6 +48,7 @@ func withMedia(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 	registerAssets(mux, token)
 	registerVault(mux, v)
 	registerLinks(mux, jobs)
+	registerStudio(mux)
 	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
 		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
 	}

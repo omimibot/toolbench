@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/omimibot/toolbench/internal/memory"
+	"github.com/omimibot/toolbench/internal/pin"
 	"github.com/omimibot/toolbench/internal/server"
 )
 
@@ -65,11 +66,27 @@ func Run(args []string, out, stderr io.Writer) int {
 	memInterval := f.Int("mem-interval", 0, "auto-clean periodic interval in minutes (1-1440)")
 	cleanNow := f.Bool("clean-now", false, "run one memory cleanup pass and exit")
 	dryRun := f.Bool("dry-run", false, "preview --clean-now without changing memory or removing files")
+	path := f.String("pin-window", "", "controlled pin image")
+	opacity := f.Int("pin-opacity", 100, "pin opacity (20–100)")
+	title := f.String("pin-title", "Toolbench", "pin window title")
 	version := f.Bool("version", false, "show version")
 	if e := f.Parse(args); e == flag.ErrHelp {
 		return 0
 	} else if e != nil || f.NArg() != 0 {
 		return 2
+	}
+	pinMode := false
+	f.Visit(func(option *flag.Flag) {
+		if option.Name == "pin-window" {
+			pinMode = true
+		}
+	})
+	if pinMode {
+		if err := pin.Window(*path, *opacity, *title); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	}
 	if *version {
 		fmt.Fprintln(out, "toolbench 0.1.0")

@@ -969,3 +969,79 @@ summary {
   max-width: 100%;
   justify-self: center;
 }
+
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.studio .drop {
+  padding: 32px 12px;
+  border: 1px dashed var(--outline);
+  background: var(--surface-container-low);
+  text-align: center;
+  border-radius: 20px;
+}
+.studio .options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 12px;
+}
+.studio input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+.studio input {
+  accent-color: var(--primary);
+}
+.studio .page,
+.studio .single,
+.studio canvas {
+  margin-top: 16px;
+  border-radius: 16px;
+  background: var(--surface-container-low);
+}
+.studio .page,
+.studio .single {
+  padding: 12px;
+}
+.studio .page img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+.studio .page span {
+  flex: 1;
+  min-width: 110px;
+}
+.studio .page button {
+  color: var(--primary);
+  padding: 0 10px;
+}
+.studio .single img,
+.studio canvas,
+.pin-window canvas {
+  display: block;
+  width: 100%;
+  object-fit: contain;
+  max-height: 48vh;
+}
+.studio .single img {
+  margin-bottom: 12px;
+}
+body.pin-window {
+  margin: 0;
+  padding: 0;
+  display: block;
+  min-width: 0;
+}
+.pin-window canvas {
+  height: 100vh;
+  max-height: none;
+}
+@media (max-width: 940px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

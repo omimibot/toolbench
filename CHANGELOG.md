@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Studio image conversion, resizing, rotation, flips, grayscale and data URI export for PNG, JPEG, GIF and uncompressed BMP.
+- Added ordered PDF 1.4 export with transparency, paper sizes, margins and fit controls.
+- Added clipboard image pinning with browser Picture-in-Picture, native Win32 support and optional Python Tk support on Linux.
+
 - Added Links (万链合一) with offline share parsing, tracking cleanup, BV/AV conversion, platform canonical links and QR codes.
 - Added public page inspection and direct media downloads with DNS pinning, redirect validation and size limits.
 - Added optional yt-dlp and ffmpeg discovery, format probing, queued downloads, progress, cancellation and private staging.
