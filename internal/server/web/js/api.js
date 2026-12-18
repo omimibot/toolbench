@@ -1,0 +1,16 @@
+export async function api(path, data, signal) {
+  const headers = {
+    "X-Toolbench-Token": document.querySelector("meta[name=toolbench-token]")
+      .content,
+  };
+  const options = { headers, signal };
+  if (data !== undefined) {
+    headers["Content-Type"] = "application/json";
+    options.method = "POST";
+    options.body = JSON.stringify(data);
+  }
+  const response = await fetch("/api/" + path, options);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result;
+}

@@ -733,7 +733,7 @@ aside {
     max-width: 190px;
   }
 }
-@media (max-width: 740px) {
+@media (width < 600px) {
   header {
     height: 62px;
     padding: 0 14px;
@@ -764,7 +764,9 @@ aside {
     border-top: 1px solid var(--outline-variant);
   }
   nav button {
-    width: 74px;
+    flex: 1;
+    min-width: 0;
+    width: auto;
     font-size: 11px;
   }
   main {
@@ -823,19 +825,61 @@ summary {
   .field-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  nav {
-    padding: 0;
-    gap: 0;
-  }
-  nav button {
-    width: calc(100% / 8);
-    font-size: clamp(9px, 2.25vw, 11px);
-  }
   nav span {
     max-width: 100%;
   }
   .stats h2 {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+#drawer {
+  margin: 0;
+  height: 100dvh;
+  max-height: none;
+  width: min(360px, 90vw);
+  border-radius: 0 28px 28px 0;
+  padding: 20px 12px;
+}
+#drawer .between {
+  padding-left: 16px;
+}
+#drawer section button {
+  height: 56px;
+  gap: 16px;
+  padding-inline: 20px;
+}
+#drawer section span {
+  display: flex;
+}
+#drawer .active {
+  background: var(--secondary-container);
+}
+.coming {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  padding: 64px 16px;
+}
+.coming .badge {
+  width: 72px;
+  height: 72px;
+  border-radius: 24px;
+}
+@media (600px <= width <= 840px) {
+  header {
+    padding-inline: 16px;
+  }
+  #search {
+    width: 42px;
+    font-size: 0;
+    padding: 0;
+    gap: 0;
+  }
+  kbd {
+    display: none;
+  }
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

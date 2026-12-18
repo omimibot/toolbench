@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,9 +16,6 @@ import (
 	"github.com/omimibot/toolbench/internal/memory"
 	"github.com/omimibot/toolbench/internal/tools"
 )
-
-//go:embed web
-var assets embed.FS
 
 // New creates a fresh session for the exact host:port returned by the listener.
 func New(host string) http.Handler {
@@ -38,17 +33,7 @@ func NewWithMemory(host string, mgr *memory.Manager) http.Handler {
 	}
 	token := hex.EncodeToString(key[:])
 	mux := http.NewServeMux()
-	for file, mime := range map[string]string{"/index.html": "text/html; charset=utf-8", "/styles/md3.css": "text/css", "/js/app.js": "text/javascript"} {
-		b, e := assets.ReadFile("web" + file)
-		if e != nil {
-			panic(e)
-		}
-		if file == "/index.html" {
-			file = "/{$}"
-			b = []byte(strings.ReplaceAll(string(b), "__TOKEN__", token))
-		}
-		mux.HandleFunc("GET "+file, func(w http.ResponseWriter, r *http.Request) { w.Header().Set("Content-Type", mime); w.Write(b) })
-	}
+	registerAssets(mux, token)
 	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
 		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
 	}
@@ -133,23 +118,7 @@ func NewWithMemory(host string, mgr *memory.Manager) http.Handler {
 			reply(w, 200, m)
 		})
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-		ip, _, _ := net.SplitHostPort(r.Host)
-		origins := r.Header.Values("Origin")
-		validOrigin := len(origins) == 0 || len(origins) == 1 && origins[0] == "http://"+host
-		if r.Host != host || ip != "127.0.0.1" || !validOrigin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-			fail(w, 403, "invalid host or origin")
-			return
-		}
-		if r.Method == "POST" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Toolbench-Token")), []byte(token)) != 1 {
-			fail(w, 403, "invalid token")
-			return
-		}
-		mux.ServeHTTP(w, r)
-	})
+	return middleware(host, token, mux)
 }
 
 func decodeStrict(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) bool {

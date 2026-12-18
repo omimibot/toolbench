@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"regexp"
 	"strings"
 	"testing"
@@ -57,7 +59,13 @@ func TestMiddleware(t *testing.T) {
 
 func TestEmbedded(t *testing.T) {
 	h := New(host)
-	for path, parts := range map[string][]string{"/": {"toolbench-token", "/styles/md3.css", "/js/app.js", "dialog"}, "/styles/md3.css": {"--surface-container-lowest", "--primary-container", "--error-container", "--outline-variant", ".switch", ".tonal", "56px", "32px"}, "/js/app.js": {"X-Toolbench-Token", "localStorage", "Google Blue", "Forest Green", "Memory & Auto-Clean", "CTF", "Network", "Security", "Dev Studio"}} {
+	for path, parts := range map[string][]string{
+		"/":               {"toolbench-token", "/styles/md3.css", "/js/app.js", "dialog"},
+		"/styles/md3.css": {"--surface-container-lowest", "--primary-container", "--error-container", "--outline-variant", ".switch", ".tonal", "56px", "32px"},
+		"/js/app.js":      {"localStorage", "Google Blue", "Forest Green", "Memory & Auto-Clean"},
+		"/js/api.js":      {"X-Toolbench-Token", "signal"},
+		"/js/registry.js": {"CTF", "Network", "Vault", "Studio", "Analyze", "Share", "Links"},
+	} {
 		w := request(h, "GET", path, host, "", "", "")
 		for _, v := range parts {
 			if !strings.Contains(w.Body.String(), v) {
@@ -71,7 +79,7 @@ func TestRoutes(t *testing.T) {
 	h := New(host)
 	key := session(t, h)
 	for _, k := range []string{"system", "ports", "memory/status"} {
-		w := request(h, "GET", "/api/"+k, host, "", "", "")
+		w := request(h, "GET", "/api/"+k, host, "", key, "")
 		if w.Code != 200 || !json.Valid(w.Body.Bytes()) {
 			t.Fatal(k)
 		}
@@ -125,5 +133,85 @@ func TestServe(t *testing.T) {
 	})
 	if e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestAPIAuthorizationAndHeaders(t *testing.T) {
+	h := New(host)
+	const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'"
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+		for _, token := range []string{"", "wrong"} {
+			w := request(h, method, "/api/memory/status", host, "", token, "")
+			if w.Code != 403 {
+				t.Errorf("%s with invalid token: %d", method, w.Code)
+			}
+		}
+	}
+	for _, url := range []string{"/", "/js/app.js", "/api/system", "/missing"} {
+		w := request(h, "GET", url, host, "", "", "")
+		if w.Header().Get("Referrer-Policy") != "no-referrer" || w.Header().Get("Content-Security-Policy") != policy {
+			t.Errorf("security headers on %s: %v", url, w.Header())
+		}
+	}
+}
+
+func TestAssetRoutesAndModuleGraph(t *testing.T) {
+	h := New(host)
+	token := session(t, h)
+	if w := request(h, "HEAD", "/", host, "", "", ""); strings.Contains(w.Body.String(), token) {
+		t.Error("session token exposed in HEAD response")
+	}
+	for _, url := range []string{"/index.html", "/web/index.html", "/js/unknown.js", "/js/", "/js/../", "/js/%2e%2e/", "/js/%2Fapp.js", "/js//app.js", "/js/..%5Cindex.html", "/js/app.js.map"} {
+		if w := request(h, "GET", url, host, "", token, ""); w.Code != 404 {
+			t.Errorf("%s: got %d", url, w.Code)
+		}
+	}
+	modules := map[string]string{}
+	err := fs.WalkDir(assets, "web", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		mime := map[string]string{".js": "text/javascript", ".css": "text/css"}[path.Ext(name)]
+		if mime == "" {
+			return nil
+		}
+		url := strings.TrimPrefix(name, "web")
+		w := request(h, "GET", url, host, "", "", "")
+		raw, err := assets.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if w.Code != 200 || w.Header().Get("Content-Type") != mime || !bytes.Equal(raw, w.Body.Bytes()) || strings.Contains(w.Body.String(), token) {
+			t.Errorf("invalid asset %s", url)
+		}
+		if path.Ext(name) == ".js" {
+			modules[url] = w.Body.String()
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports := regexp.MustCompile(`(?m)^import\s+[^;]*?["']([^"']+)["']`)
+	seen := map[string]bool{}
+	var visit func(string)
+	visit = func(url string) {
+		if seen[url] {
+			return
+		}
+		src, ok := modules[url]
+		if !ok {
+			t.Fatalf("missing module %s", url)
+		}
+		seen[url] = true
+		for _, m := range imports.FindAllStringSubmatch(src, -1) {
+			visit(path.Join(path.Dir(url), m[1]))
+		}
+	}
+	visit("/js/app.js")
+	for url := range modules {
+		if !seen[url] {
+			t.Errorf("unreachable module %s", url)
+		}
 	}
 }

@@ -1,0 +1,124 @@
+export const workspaces = [
+  {
+    id: "home",
+    label: "Home",
+    icon: "Overview",
+    tools: [
+      {
+        id: "overview",
+        label: "Overview",
+      },
+    ],
+  },
+  {
+    id: "system",
+    label: "System",
+    icon: "host",
+    tools: [
+      {
+        id: "memory",
+        label: "Memory",
+      },
+      {
+        id: "network",
+        label: "Network",
+      },
+      {
+        id: "disk-usage",
+        label: "Disk usage",
+      },
+      {
+        id: "duplicates",
+        label: "Duplicates",
+      },
+    ],
+  },
+  {
+    id: "vault",
+    label: "Vault",
+    icon: "Security",
+    tools: [],
+  },
+  {
+    id: "links",
+    label: "Links",
+    icon: "links",
+    tools: [],
+  },
+  {
+    id: "studio",
+    label: "Studio",
+    icon: "Dev",
+    tools: [
+      {
+        id: "jwt",
+        label: "JWT",
+      },
+      {
+        id: "json",
+        label: "JSON",
+      },
+      {
+        id: "text-diff",
+        label: "Text diff",
+      },
+      {
+        id: "timestamp",
+        label: "Timestamp",
+      },
+      {
+        id: "hash-verify",
+        label: "Hash verify",
+      },
+    ],
+  },
+  {
+    id: "analyze",
+    label: "Analyze",
+    icon: "analyze",
+    tools: [
+      {
+        id: "recipe",
+        label: "Recipe",
+      },
+      {
+        id: "auto-decode",
+        label: "Auto decode",
+      },
+      {
+        id: "xor-crib",
+        label: "XOR & crib",
+      },
+      {
+        id: "binary-inspector",
+        label: "Binary inspector",
+      },
+      {
+        id: "log-analysis",
+        label: "Log analysis",
+      },
+      {
+        id: "ctf-forensics",
+        label: "CTF forensics",
+      },
+      {
+        id: "regex-redos",
+        label: "Regex ReDoS",
+      },
+      {
+        id: "archive-audit",
+        label: "Archive audit",
+      },
+      {
+        id: "ignore-drift",
+        label: "Ignore drift",
+      },
+    ],
+  },
+  {
+    id: "share",
+    label: "Share",
+    icon: "share",
+    tools: [],
+  },
+];
