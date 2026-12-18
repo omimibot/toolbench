@@ -8,6 +8,13 @@ import (
 )
 
 func registerPower(mux *http.ServeMux) {
+	// Allow two 64 MiB uploads with Base64 overhead.
+	postToolLimit(mux, "analyze/hex", 180<<20, tools.HexView)
+	postTool(mux, "convert/xml", tools.XML)
+	postTool(mux, "dev/env-diff", tools.EnvDiff)
+	postTool(mux, "dev/docker-compose", tools.DockerCompose)
+	postTool(mux, "security/certgen", tools.CertGen)
+	postTool(mux, "ctf/classic", tools.Classic)
 	postTool(mux, "convert/qr", tools.QR)
 	postTool(mux, "dev/json-query", tools.JSONQuery)
 	postTool(mux, "dev/json-diff", tools.JSONDiff)
@@ -56,9 +63,13 @@ func registerPower(mux *http.ServeMux) {
 }
 
 func postTool[T any](mux *http.ServeMux, path string, run func(T) (tools.M, error)) {
+	postToolLimit(mux, path, 512<<10, run)
+}
+
+func postToolLimit[T any](mux *http.ServeMux, path string, limit int64, run func(T) (tools.M, error)) {
 	mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
 		var q T
-		if !decodeStrict(w, r, 512<<10, &q) {
+		if !decodeStrict(w, r, limit, &q) {
 			return
 		}
 		out, err := run(q)

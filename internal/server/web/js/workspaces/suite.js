@@ -25,7 +25,59 @@ const transforms = {
 const check = (key, label) =>
   `<label class="row"><input type="checkbox" data-bit="${key}" aria-label="${key.replaceAll("_", " ")}">${label}</label>`;
 const grid = `<div class="permissions"><span></span><b>Read</b><b>Write</b><b>Execute</b>${["Owner", "Group", "Other"].map((who) => `<b>${who}</b>${["read", "write", "execute"].map((bit) => check(who.toLowerCase() + "_" + bit, "")).join("")}`).join("")}</div><div class="row">${["setuid", "setgid", "sticky"].map((k) => check(k, k)).join("")}</div>`;
+const hexSource = (label, name, path, file) => `
+<label>${label}<textarea name="${name}" rows="3" spellcheck="false"></textarea></label>
+<div class="field-grid"><label>Upload · 64 MiB max<input type="file" data-file="${file}"></label>
+<label>Local file path<input name="${path}"></label></div>`;
 const definitions = {
+  hex: [
+    "analyze/hex",
+    hexSource("Paste text, upload or enter a path", "input", "path", "data") +
+      `<div class="field-grid"><label>Byte offset<input name="offset" type="number" min="0" value="0" required></label>
+<label>Page size in bytes<input name="length" type="number" min="1" max="16384" value="1024" required></label>
+<label>Search this page<input name="search"></label>${select("Search as", "search_mode", { ascii: "ASCII", hex: "Hex bytes" })}</div>
+<details><summary>Compare a second input</summary>${hexSource("Comparison text", "other", "other_path", "other_data")}</details>`,
+    "Inspect",
+  ],
+  xml: [
+    "convert/xml",
+    area("XML") +
+      select("Mode", "mode", {
+        format: "Format",
+        minify: "Minify",
+        validate: "Validate",
+      }),
+    "Run",
+  ],
+  "env-diff": [
+    "dev/env-diff",
+    area("Original .env · A") +
+      `<label>Updated .env · B<textarea rows="7" name="other" spellcheck="false"></textarea></label><small>All values are masked in the combined .env.example.</small>`,
+    "Compare & redact",
+  ],
+  "docker-compose": [
+    "dev/docker-compose",
+    area("Docker run command") +
+      "<small>Review credentials and warnings before sharing compose.yml.</small>",
+    "Convert",
+  ],
+  certgen: [
+    "security/certgen",
+    `<div class="field-grid">${select("Mode", "mode", { selfsigned: "Self-signed", csr: "CSR" })}${select("Key type", "key_type", { ed25519: "Ed25519", "ecdsa-p256": "ECDSA P-256" })}</div>
+<label>Common name<input required name="common_name" value="localhost"></label>
+<label>Subject alternative names<input name="sans" placeholder="localhost, 127.0.0.1, ::1"></label>
+<label>Organization<input name="org"></label><label>Certificate validity in days<input required name="validity_days" type="number" min="1" max="825" value="365"></label>
+<small>Keep the unencrypted private key safe. Leaving this tool discards the result.</small>`,
+    "Generate",
+  ],
+  classic: [
+    "ctf/classic",
+    area("Input") +
+      `<div class="field-grid">${select("Algorithm", "algorithm", { morse: "Morse · ITU", nato: "NATO phonetic", braille: "Unicode Braille", base58: "Base58 · Bitcoin", base85: "Base85 · ASCII85", vigenere: "Vigenère", gzip: "Gzip" })}${select("Direction", "mode", { encode: "Encode", decode: "Decode" })}</div>
+<label hidden>Key<input name="key"></label><div hidden>${select("Gzip format", "format", { base64: "Base64", hex: "Hex" })}</div>`,
+    "Run",
+  ],
+
   x509: ["security/x509", area("PEM certificate chain or CSR"), "Decode"],
   "regex-test": [
     "security/regex-test",
@@ -70,6 +122,11 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
     timer,
     language = 0;
   if (form.base) form.base.value = "10";
+  if (id === "classic")
+    form.algorithm.onchange = () => {
+      form.key.parentElement.hidden = form.algorithm.value !== "vigenere";
+      form.format.closest("div").hidden = form.algorithm.value !== "gzip";
+    };
   if (form.pattern)
     form.querySelector(".tonal").onclick = () =>
       jump("analyze", "regex-redos", form.pattern.value);
@@ -78,6 +135,56 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
     result.innerHTML = `<div class="between"><h2>${id === "markdown" ? "Preview" : "Result"}</h2><button class="icon" title="Copy result">${icon("copy")}</button></div><div class="stack detail"></div><pre></pre>`;
     const detail = result.querySelector(".detail"),
       pre = result.querySelector("pre");
+    function note(text) {
+      const line = document.createElement("small");
+      line.textContent = text;
+      detail.append(line);
+    }
+    function action(label, fn) {
+      const button = document.createElement("button");
+      button.className = "tonal";
+      button.textContent = label;
+      button.onclick = fn;
+      detail.append(button);
+    }
+    if (id === "hex") {
+      note(`${d.size} bytes · Offset ${d.offset}`);
+      if (d.matches)
+        note(`Matches (${d.matches.length}) · ${d.matches.join(", ")}`);
+      if (d.differences)
+        note(
+          `Differences (${d.differences.length}) · ${d.differences.join(", ")}`,
+        );
+      const size = Number(form.elements.namedItem("length").value);
+      function page(n) {
+        form.elements.offset.value = n;
+        run();
+      }
+      if (d.offset > 0)
+        action("Previous page", () => page(Math.max(0, d.offset - size)));
+      if (d.offset + size < Math.max(d.size, d.other_size || 0))
+        action("Next page", () => page(d.offset + size));
+      pre.className = "hex-dump";
+    }
+    if (id === "xml") {
+      note(`${d.elements} elements · ${d.attributes} attributes`);
+      if (!d.valid) raw = `Line ${d.line}, column ${d.column} · ${d.error}`;
+    }
+    if (id === "env-diff") {
+      for (const key of ["missing", "added", "changed"])
+        note(`${key} in B · ${d[key].join(", ") || "None"}`);
+      note("Redacted .env.example");
+    }
+    if (d.warnings?.length) note(d.warnings.join(" · "));
+    if (id === "certgen") {
+      note("SHA-256 · " + d.sha256);
+      action("Open in X.509 Decoder", () => jump("analyze", "x509", d.output));
+      const secret = document.createElement("details");
+      secret.innerHTML =
+        "<summary>Reveal private key · PKCS#8</summary><pre></pre>";
+      secret.querySelector("pre").textContent = d.private_key;
+      result.append(secret);
+    }
     if (d.blocks) {
       pre.hidden = true;
       for (const block of d.blocks) {
@@ -113,7 +220,7 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
     }
     if (d.words !== undefined)
       detail.textContent = `${d.words} words · ${d.characters} characters · ${d.lines} lines · ${d.bytes} UTF-8 bytes`;
-    if (d.matches) {
+    if (id === "regex-test" && d.matches) {
       detail.innerHTML = `<b>${d.matches.length} matches${d.truncated ? " · first 500 only" : ""}</b><div class="scroll"><table><thead><tr><th>Group</th><th>Bytes</th><th>Value</th></tr></thead><tbody>${d.matches.map((m) => m.groups.map((g) => `<tr><td>${g.number ? "$" + g.number + " " + esc(g.name) : "Match"}</td><td>${g.start < 0 ? "—" : g.start + "–" + g.end}</td><td>${esc(g.value)}</td></tr>`).join("")).join("")}</tbody></table></div><b>Replacement preview</b>`;
       raw = d.preview;
     }
@@ -150,6 +257,30 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       q.bits = Object.fromEntries(boxes.map((b) => [b.dataset.bit, b.checked]));
     if (form.base) q.base = Number(q.base);
     try {
+      if (id === "certgen") q.validity_days = Number(q.validity_days);
+      if (id === "hex") {
+        q.length = Number(q.length);
+        q.offset = Number(q.offset);
+        q.diff = form.querySelector("details").open;
+        if (!q.diff) {
+          delete q.other;
+          delete q.other_path;
+        }
+        for (const el of form.querySelectorAll("[data-file]")) {
+          const file = el.files[0];
+          if (!file || (!q.diff && el.dataset.file === "other_data")) continue;
+          if (file.size > 64 * 1024 * 1024) throw Error("File exceeds 64 MiB");
+          q[el.dataset.file] = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(",")[1]);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+          });
+          const other = el.dataset.file === "other_data";
+          delete q[other ? "other" : "input"];
+          delete q[other ? "other_path" : "path"];
+        }
+      }
       const data = await api(path, q);
       if (seq !== revision || signal.aborted) return;
       if (fromGrid) form.input.value = data.octal;

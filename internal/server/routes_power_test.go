@@ -14,7 +14,7 @@ func TestPowerRoutes(t *testing.T) {
 	t.Setenv("HOME", config)
 	h := New(host)
 	key := session(t, h)
-	for _, route := range []string{"convert/qr", "dev/json-query", "dev/json-diff", "dev/calc", "security/http-headers", "security/keygen", "security/hmac", "links/media/transcode", "security/x509", "security/regex-test", "system/chmod", "dev/curl", "dev/sql", "dev/markdown", "dev/text", "vault/notes", "vault/notes/delete", "convert/data", "dev/cron", "dev/cidr", "dev/color", "dev/secrets", "disk/rename/preview", "disk/rename/apply", "disk/rename/undo", "disk/rename/history"} {
+	for _, route := range []string{"analyze/hex", "convert/xml", "dev/env-diff", "dev/docker-compose", "security/certgen", "ctf/classic", "convert/qr", "dev/json-query", "dev/json-diff", "dev/calc", "security/http-headers", "security/keygen", "security/hmac", "links/media/transcode", "security/x509", "security/regex-test", "system/chmod", "dev/curl", "dev/sql", "dev/markdown", "dev/text", "vault/notes", "vault/notes/delete", "convert/data", "dev/cron", "dev/cidr", "dev/color", "dev/secrets", "disk/rename/preview", "disk/rename/apply", "disk/rename/undo", "disk/rename/history"} {
 		method := "POST"
 		if route == "disk/rename/history" {
 			method = "GET"
@@ -43,11 +43,17 @@ func TestPowerRoutes(t *testing.T) {
 		return result
 	}
 	for path, q := range map[string]map[string]string{
-		"convert/data": {"input": "A=1", "from": "env", "to": "json"},
-		"dev/cron":     {"input": "@daily"},
-		"dev/cidr":     {"input": "::1/128"},
-		"dev/color":    {"input": "#abc"},
-		"dev/secrets":  {"mode": "uuidv7"},
+		"analyze/hex":        {"input": "abc"},
+		"convert/xml":        {"input": "<x/>"},
+		"dev/env-diff":       {"input": "A=1"},
+		"dev/docker-compose": {"input": "docker run app"},
+		"security/certgen":   {"common_name": "localhost"},
+		"ctf/classic":        {"input": "ABC", "algorithm": "morse"},
+		"convert/data":       {"input": "A=1", "from": "env", "to": "json"},
+		"dev/cron":           {"input": "@daily"},
+		"dev/cidr":           {"input": "::1/128"},
+		"dev/color":          {"input": "#abc"},
+		"dev/secrets":        {"mode": "uuidv7"},
 	} {
 		call(path, q, 200)
 	}

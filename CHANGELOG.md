@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added paged hex inspection, byte search and binary comparisons in Analyze.
+- Added offline self-signed certificates and CSRs with direct X.509 decoding.
+- Added Morse, NATO, Braille, Base58, ASCII85, Vigenère and gzip to Classic Encodings. Recipe now supports Morse, NATO, Base58, ASCII85 and gzip.
+- Added XML formatting and validation, redacted .env comparisons and Docker run conversion in Studio. Smart Paste recognizes Docker run commands.
+
 - Added DNS record lookup in System and public TLS certificate inspection in Analyze.
 - Added offline HS256, HS384 and HS512 JWT signing and optional signature verification. Existing decode-only requests still work.
 - Added Studio tools for SVG optimization and scanning, ASCII banners, string escaping and PDF metadata inspection. Image Converter now supports text watermarks.

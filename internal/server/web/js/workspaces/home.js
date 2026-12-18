@@ -105,6 +105,8 @@ export async function mount(el, ctx) {
 }
 
 function detect(s) {
+  if (/^docker +run +/.test(s))
+    return ["studio", "docker-compose", "Docker Run to Compose"];
   if (/^curl +/.test(s)) return ["studio", "curl", "cURL to Code"];
   if (/^-----BEGIN CERTIFICATE( REQUEST)?-----/.test(s))
     return ["analyze", "x509", "X.509 Decoder"];

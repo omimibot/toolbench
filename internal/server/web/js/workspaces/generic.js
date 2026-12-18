@@ -16,7 +16,7 @@ import {
   chart,
 } from "../core.js";
 const recipes =
-  "b64e b64d b32e b32d to_hex from_hex urle urld rot13 rot:5 atbash rev xor:0x41 md5 sha1 sha256 sha512 crc32";
+  "b64e b64d b32e b32d b58e b58d b85e b85d morse_e morse_d nato_e nato_d gzip_e gzip_d to_hex from_hex urle urld rot13 rot:5 atbash rev xor:0x41 md5 sha1 sha256 sha512 crc32";
 const recipe =
   select("operation", "Operation", recipes) +
   '<div class="row"><input id="step" aria-label="Edit operation or key" value="b64e"><button type="button" class="outline" id="add">+ Add step</button></div><div class="row" id="steps"></div>';

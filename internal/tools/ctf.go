@@ -28,6 +28,16 @@ func transform(s, step string) (string, error) {
 	op, arg, _ := strings.Cut(step, ":")
 	b := []byte(s)
 	switch op {
+	case "b58e", "b58d", "b85e", "b85d", "morse_e", "morse_d", "gzip_e", "gzip_d", "nato_e", "nato_d":
+		algorithm := strings.TrimSuffix(op[:len(op)-1], "_")
+		if algorithm == "b58" || algorithm == "b85" {
+			algorithm = "base" + algorithm[1:]
+		}
+		mode := "encode"
+		if strings.HasSuffix(op, "d") {
+			mode = "decode"
+		}
+		return classicTransform(ClassicRequest{Input: s, Algorithm: algorithm, Mode: mode, Format: arg})
 	case "b64e":
 		return base64.StdEncoding.EncodeToString(b), nil
 	case "b64d":

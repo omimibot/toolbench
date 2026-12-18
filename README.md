@@ -68,6 +68,21 @@ Select the star in a workspace header to add or remove the current tool from **H
 
 ## Offline developer tools
 
+### Binary analysis, certificates and encodings
+
+- **Analyze → Hex Viewer & Binary Diff** accepts pasted text, an upload or a regular file path on the machine running Toolbench. Files can be up to 64 MiB each. Set a decimal byte offset and page size up to 16 KiB. ASCII and hex searches cover the current page and include overlapping matches. Expand the comparison panel to see absolute offsets of changed or extra bytes.
+- **Analyze → Dev Certificate & CSR Generator** creates an Ed25519 or ECDSA P-256 key and a self-signed server certificate or signing request offline. Supply comma-separated DNS names and IPs for SANs. A blank list uses the common name. Certificates default to 365 days and accept 1–825 days. Save the unencrypted PKCS#8 key securely before opening the public PEM in the X.509 decoder. Toolbench never writes the key to disk. The SHA-256 fingerprint covers the DER certificate or CSR.
+- **Analyze → Classic Encodings** supports ITU Morse, NATO phonetics, uncontracted English Braille, Bitcoin Base58, ASCII85, Vigenère with a letter key and gzip with Base64 or hex transport. Morse and NATO use a slash between words and decode to uppercase. Base58 accepts up to 12,000 source bytes or 16,384 digits. Gzip decompression stops at 4 MiB.
+- **Recipe** accepts `b58e`, `b58d`, `b85e`, `b85d`, `morse_e`, `morse_d`, `nato_e`, `nato_d`, `gzip_e` and `gzip_d`. Gzip defaults to Base64. Use `gzip_e:hex` and `gzip_d:hex` for hex.
+
+### Studio conversions
+
+- **XML Formatter & Validator** formats, minifies or checks XML using Go’s XML decoder. It reports element and attribute counts and the decoder’s line and byte column on failure. Mixed content and namespace prefixes are preserved. Validation checks well-formedness without fetching schemas or external entities.
+- **.env Diff & Redactor** compares one assignment per line, with optional quotes and an `export` prefix. The last duplicate wins. Missing, added and changed keys are relative to the original file. Copy the combined `.env.example` with every value masked, including secrets with unexpected names.
+- **Docker Run to Compose** accepts a command directly or through Home → Smart Paste. It parses quoted arguments without running Docker or expanding shell variables. Check unmapped flag warnings, image and command arguments before using the YAML. Environment values and other credentials remain visible.
+
+### Other developer tools
+
 **Analyze** decodes PEM certificate chains and certificate signing requests. Inspect SANs, key details and fingerprints locally. Issuer, serial and validity apply only to issued certificates. Decoding does not establish trust. **Regex Tester** uses Go’s RE2 syntax with `i`, `m` and `s` flags. It shows byte offsets and previews replacements such as `$1` or `$name` for the first 500 matches. **Check ReDoS** sends the pattern to the existing checker.
 
 **System → Chmod** accepts octal or symbolic permissions and updates a checkbox grid. Try `4755` or `-rwsr-xr-x`. The optional umask shows permissions at file creation. The calculator never changes files.

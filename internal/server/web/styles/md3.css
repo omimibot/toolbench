@@ -1162,3 +1162,18 @@ form label[hidden] {
   color: var(--primary);
   background: var(--primary-container);
 }
+
+#result pre.hex-dump {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.suite .detail small {
+  overflow-wrap: anywhere;
+  max-height: 12rem;
+  overflow: auto;
+}
+.suite summary {
+  color: var(--primary);
+  cursor: pointer;
+  padding-block: 12px;
+}
