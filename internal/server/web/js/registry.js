@@ -31,6 +31,8 @@ export const workspaces = [
         id: "duplicates",
         label: "Duplicates",
       },
+      { id: "rename", label: "PowerRename" },
+      { id: "cidr", label: "CIDR" },
     ],
   },
   {
@@ -57,6 +59,10 @@ export const workspaces = [
       { id: "image", label: "Image Converter" },
       { id: "pdf", label: "Images to PDF" },
       { id: "pin", label: "Pin Image" },
+      { id: "data", label: "Data Converter" },
+      { id: "color", label: "Color & Contrast" },
+      { id: "cron", label: "Cron" },
+      { id: "secrets", label: "Password / IDs" },
       {
         id: "jwt",
         label: "JWT",

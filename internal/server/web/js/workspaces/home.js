@@ -39,6 +39,25 @@ export async function mount(el, ctx) {
     )
     .join("")}</div></article></div>
 <details><summary>System details</summary><pre>${esc(s.cwd)}\n${esc(s.disks?.map((v) => v.path + " · " + fmt(v.available) + " free of " + fmt(v.total)).join("\n"))}</pre></details>`;
+  el.insertAdjacentHTML(
+    "afterbegin",
+    `<article class="stack smart"><div class="between"><h2>${icon("Dev")}Smart Paste</h2><small>Local detection · No clipboard monitoring</small></div><textarea rows="2" aria-label="Smart Paste" placeholder="Paste a link, token, color, JSON or schedule…" autocomplete="off" spellcheck="false"></textarea><div class="row"><button class="primary" disabled>Open tool</button><small aria-live="polite"></small></div></article>`,
+  );
+  const box = $(".smart textarea"),
+    open = $(".smart button");
+  box.oninput = () => {
+    const target = detect(box.value.trim());
+    open.disabled = !target;
+    open.textContent = target ? "Open " + target[2] : "Open tool";
+    $(".smart .row small").textContent =
+      box.value && !target ? "No match yet" : "";
+    open.onclick = () => {
+      if (target) {
+        ctx.jump(target[0], target[1], box.value.trim());
+        box.value = "";
+      }
+    };
+  };
   $("#open-memory").onclick = () => navigate("system", "memory");
   $("#quick-clean").onclick = async (e) => {
     const btn = e.currentTarget;
@@ -83,4 +102,42 @@ export async function mount(el, ctx) {
   }
   $("#port-search").oninput = () => filter(protoKey);
   filter(0);
+}
+
+function detect(s) {
+  if (!s) return;
+  if (/^(otpauth|steam):\/\//i.test(s))
+    return ["vault", undefined, "Vault · Add / Import"];
+  if (/^[\[{]/.test(s)) {
+    try {
+      JSON.parse(s);
+      return ["studio", "json", "JSON"];
+    } catch {
+      // Share snippets can also start with a bracket.
+    }
+  }
+  if (
+    /https?:\/\/\S+|^BV[\w]{10}$|^av\d+$|^(?:www\.)?(?:bilibili\.com|b23\.tv|youtube\.com|youtu\.be|douyin\.com)\//i.test(
+      s,
+    )
+  )
+    return ["links", "clean", "Clean & Parse"];
+  if (/^[\w-]+\.[\w-]+\.[\w-]*$/.test(s)) return ["studio", "jwt", "JWT"];
+  if (
+    /^@(hourly|daily|weekly|monthly)$|^(?:[\d*,\/-]+\s+){3}[\da-z*,\/-]+\s+[\da-z*,\/-]+$/i.test(
+      s,
+    )
+  )
+    return ["studio", "cron", "Cron"];
+  if (/^(?:[\d.]+|[\da-f:.]*:[\da-f:.]*)\/\d{1,3}$/i.test(s))
+    return ["system", "cidr", "CIDR"];
+  if (/^#(?:[a-f\d]{3}|[a-f\d]{6}|[a-f\d]{8})$|^(rgb|hsl)\(.+\)$/i.test(s))
+    return ["studio", "color", "Color & Contrast"];
+  if (/^-?\d{10}(\d{3})?$/.test(s)) return ["studio", "timestamp", "Timestamp"];
+  if (/^[a-z\d+/]{4,}={0,2}$|^[a-z\d+/]{2,3}={1,2}$/i.test(s)) {
+    try {
+      atob(s);
+      return ["analyze", "auto-decode", "Auto decode"];
+    } catch {}
+  }
 }

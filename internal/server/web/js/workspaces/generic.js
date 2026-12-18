@@ -1,3 +1,4 @@
+import { rename } from "./rename.js";
 import {
   esc,
   icon,
@@ -19,6 +20,46 @@ const recipe =
   '<div class="row"><input id="step" aria-label="Edit operation or key" value="b64e"><button type="button" class="outline" id="add">+ Add step</button></div><div class="row" id="steps"></div>';
 const logSource = input("Paste logs", "Plain text, JSONL or logfmt") + source;
 const forms = {
+  data: [
+    "convert/data",
+    '<div class="field-grid">' +
+      select("from", "From", "json csv markdown env yaml toml") +
+      select("to", "To", "yaml csv markdown env toml json") +
+      "</div>" +
+      input("Source", "Paste structured data") +
+      "<small>Use flat rows for tables and a flat map for .env. YAML and TOML support limited subsets.</small>",
+    "Convert",
+  ],
+  cron: [
+    "dev/cron",
+    field("input", "Cron expression · UTC", "*/15 9-17 * * MON-FRI") +
+      "<small>Minute · Hour · Day · Month · Weekday</small>",
+    "Next 10 runs",
+  ],
+  cidr: [
+    "dev/cidr",
+    field("input", "IPv4 or IPv6 prefix", "192.168.1.0/24") +
+      field("other", "Check address (optional)", "192.168.1.10"),
+    "Calculate",
+  ],
+  color: [
+    "dev/color",
+    field("input", "Foreground", "HEX, rgb() or hsl()") +
+      field("other", "Background", "#fff") +
+      "<small>Alpha blends over the background. Transparent backgrounds blend over white.</small>",
+    "Check contrast",
+  ],
+  secrets: [
+    "dev/secrets",
+    select(
+      "mode",
+      "Generate",
+      "password passphrase uuidv4 uuidv7 ulid nanoid",
+    ) +
+      '<label id="length">Length in characters or words<input type="number" name="length" min="1" max="256" placeholder="21 characters or 10 words"></label><label>Batch size<input type="number" name="count" min="1" max="500" value="1"></label>',
+    "Generate",
+  ],
+
   network: [
     "probe",
     field("target", "Target", "tcp://localhost:8080") +
@@ -114,6 +155,51 @@ function output(el, data) {
       )
       .join("") +
     "</div>";
+  if (data.palette) {
+    const swatch = (c) =>
+      `<svg width="36" height="36" viewBox="0 0 36 36"><title>${c}</title><rect width="36" height="36" rx="10" fill="${c}"/></svg>`;
+    html +=
+      `<div class="row">${swatch(data.hex)}${swatch(data.background)}<h2>${data.ratio.toFixed(2)}:1</h2> WCAG 2.1</div>` +
+      table(
+        ["Level", "Result"],
+        ["AA normal", "AA large", "AAA normal", "AAA large"].map((k) => [
+          k,
+          data[k]
+            ? ' <span class="tag good">Pass</span>'
+            : '<span class="tag off">Fail</span>',
+        ]),
+      ) +
+      tags({
+        HEX: data.hex,
+        RGB: data.rgb,
+        HSL: data.hsl,
+        HSV: data.hsv,
+        Luminance: data.luminance.toFixed(4),
+      }) +
+      '<div class="row">' +
+      data.palette.map(swatch).join("") +
+      "</div>";
+  }
+  if (data.runs)
+    html +=
+      "<p>" +
+      esc(data.summary) +
+      "</p>" +
+      table(
+        ["UTC", "Local"],
+        data.runs.map((r) => [r.utc, r.local]),
+      );
+  if (data.network)
+    html += table(
+      ["Subnet", "Value"],
+      Object.entries(data).map(([k, v]) => [esc(k), esc(v)]),
+    );
+  if (data.values) {
+    raw = data.values.join("\n");
+    html += tags({
+      "Entropy per item": data.entropy_bits.toFixed(1) + " bits",
+    });
+  }
   if (data.flags)
     html +=
       "<h2>Flags</h2>" +
@@ -227,7 +313,7 @@ function output(el, data) {
   el.innerHTML =
     `<div class="between"><h2>Result</h2><button class="icon" title="Copy result">${icon("copy")}</button></div>` +
     html +
-    (html && !data.sha256 && !data.explain
+    (html && !data.values && !data.sha256 && !data.explain
       ? "<details><summary>Full result</summary><pre></pre></details>"
       : "<pre></pre>");
   el.querySelector("pre").textContent = raw;
@@ -242,6 +328,7 @@ function output(el, data) {
 }
 export function mount(el, { api, tool, workspace }) {
   const $ = (s) => el.querySelector(s);
+  if (tool.id === "rename") return rename(el, api);
   const [path, fields, action] = forms[tool.id];
   el.innerHTML = `<div class="grid"><article><form class="stack"><h2>${icon(workspace.icon)}${tool.label}</h2>${fields}<div><button class="primary" type="submit">${icon("play")}${action}</button></div></form></article><article class="stack" id="result"><h2>Result</h2><p>Run the tool to see results here.</p></article></div>`;
   const form = $("form"),
@@ -249,6 +336,11 @@ export function mount(el, { api, tool, workspace }) {
     submit = $("[type=submit]"),
     file = $("[type=file]"),
     steps = [];
+  form.autocomplete = "off";
+  if ($("#length"))
+    form.mode.onchange = () => {
+      $("#length").hidden = /^(uuid|ulid)/.test(form.mode.value);
+    };
   if ($("#add")) {
     form.operation.onchange = () => ($("#step").value = form.operation.value);
     function render() {
@@ -286,6 +378,10 @@ export function mount(el, { api, tool, workspace }) {
     try {
       const q = Object.fromEntries(new FormData(form));
       delete q.operation;
+      if (path === "dev/secrets") {
+        q.count = Number(q.count);
+        q.length = Number(q.length);
+      }
       if (q.samples) q.samples = Number(q.samples);
       if (path === "ctf/chain")
         q.steps = steps.length ? steps : [$("#step").value];

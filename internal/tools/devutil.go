@@ -21,6 +21,7 @@ import (
 
 type M = map[string]any
 type Request struct {
+	Length, Count                                          int
 	Input, Other, Path, Data, Target, Mode, Expected, Crib string
 	Steps                                                  []string
 	Samples                                                int

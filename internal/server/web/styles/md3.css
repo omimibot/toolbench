@@ -1074,3 +1074,18 @@ body.pin-window {
 #connection a { color:var(--primary); }
 #pin { font-size:clamp(28px,4vw,42px); letter-spacing:.12em; font-variant-numeric:tabular-nums; color:var(--primary); }
 #active .between { flex-wrap:wrap; margin-top:16px; }
+
+.smart {
+  margin-bottom: 20px;
+  background: var(--surface-container-low);
+}
+.smart textarea {
+  min-height: 76px;
+  height: 76px;
+}
+.tabs select {
+  width: min(100%, 280px);
+}
+#length[hidden] {
+  display: none;
+}

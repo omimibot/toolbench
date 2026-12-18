@@ -58,6 +58,36 @@ Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SG
 
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
 
+## Smart Paste and productivity tools
+
+On **Home**, paste or type into **Smart Paste**, then choose the suggested tool. Detection runs locally on input. It never reads the clipboard in the background or fetches a pasted link. Only the destination goes in the route. The text passes through memory without entering local storage or tool history. Unlock Vault within one minute to prefill **Add / Import** for an authenticator or Steam URI.
+
+**System → CIDR** accepts IPv4 and IPv6 prefixes and an optional address to test. Both endpoints count as usable on IPv4 /31 and /32 and on IPv6. Address totals are decimal strings to preserve all 128 bits.
+
+**System → PowerRename** starts with files in one absolute directory. Recursion and directory renaming are opt-in. The preview rejects symlinks and special files and checks up to 10,000 entries. It checks destinations case-insensitively on both platforms.
+
+1. Enter a literal replacement or a Go regular expression with replacements such as `$1`. An optional template then runs on every eligible entry. For example, `{n:03}-{name}{ext}` produces `001-report.txt`. The extension includes its dot. Use `{n}` for unpadded numbering. Case conversion runs last.
+2. Review **Preview**. Apply requires the latest conflict-free preview token and rechecks the directory. Changing a rule requires another preview.
+3. **Undo last batch** uses the last successful batch recorded in `toolbench/rename-undo.json` under the user config directory. This file contains local paths. Undo checks file sizes and modification times before moving files back.
+
+Keep the directory idle and use one toolbench instance during a batch. The renamer stages siblings under random names in their own directory to support swaps, then moves them to their destinations. It rolls back completed moves on errors, including journal write failures. Atomicity applies to individual filesystem renames where supported. Concurrent writers, process termination or power loss can interrupt the batch and leave temporary names. Keep backups of important files.
+
+In **Studio**, use the tool selector or **Search tools**.
+
+- **Cron** evaluates five fields in UTC with lists, ranges, steps, weekday and month names, Sunday 0 or 7, and `@hourly`, `@daily`, `@weekly`, `@monthly`. The next ten runs show UTC and host-local time.
+- **Color & Contrast** accepts `#rgb`, `#rrggbb`, `#rrggbbaa`, comma-separated RGB and HSL. It composites transparency over the second color and that background over white. WCAG 2.1 checks use the unrounded ratio.
+- **Password / IDs** samples with Go's crypto/rand. The entropy estimate counts independent random bits per item, excluding timestamps and counters. Passphrases default to ten independent draws from a compact built-in word list. UUIDv7 uses a process-local monotonic millisecond timestamp and counter. Use passwords or passphrases for secrets.
+- **Data Converter** processes up to 1 MiB offline. Output keys and columns sort lexically. Use JSON for general structures. The following formats have narrower representations.
+
+| Format | Supported input and output |
+| --- | --- |
+| CSV and GFM Markdown | A flat map or nonempty array of maps with matching columns. Input cells become strings. Markdown requires a delimiter row, supports escaped pipes and uses single-line cells. |
+| .env | Flat `KEY=value` assignments with identifier keys. Values read as strings. Double quotes use JSON escapes. No shell evaluation or variable expansion. |
+| YAML subset | Space-indented block maps and lists, plain or quoted strings, JSON numbers, booleans, null and JSON flow values. Use explicit values. Anchors, aliases, tags, block scalars and multiple documents are unsupported. |
+| TOML subset | Single-line assignments, named tables such as `[server.tls]`, JSON-compatible double-quoted strings, decimal numbers, booleans and arrays of these values. No dates, null, inline tables or arrays of tables. |
+
+Use ASCII identifiers starting with a letter or underscore for YAML and TOML map keys. Later characters can include digits and hyphens. Put comments on separate lines. Quote ambiguous strings. The subsets are designed for data conversion and do not preserve comments or original formatting.
+
 ## Studio
 
 **Image Converter** accepts PNG, JPEG, GIF (first frame) and BMP. Resize before flipping or rotating clockwise. A single dimension preserves proportions. JPEG uses a white background and quality 1–100. GIF uses binary transparency. Re-encoding removes metadata, including EXIF orientation, so rotate manually when needed. Download the result or copy its Base64 data URI.

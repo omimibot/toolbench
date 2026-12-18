@@ -145,7 +145,14 @@ function route() {
   return { workspace, tool };
 }
 
-let dispose;
+let dispose, pending;
+function jump(id, tool, value) {
+  pending = { id, tool, value };
+  setTimeout(() => {
+    pending = undefined;
+  }, 30000);
+  navigate(id, tool);
+}
 function render() {
   dispose?.();
   const { workspace, tool } = route();
@@ -176,7 +183,23 @@ function render() {
   $("main").innerHTML =
     `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== share && view !== studio && view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
   if ($("#refresh")) $("#refresh").onclick = render;
-  if ($(".tabs"))
+  if (workspace.id === "studio") {
+    const tabs = $(".tabs");
+    tabs.innerHTML =
+      '<select aria-label="Studio tool"></select><button class="tonal" id="find-tool">' +
+      icon("search") +
+      "Search tools</button>";
+    const list = tabs.querySelector("select");
+    for (const t of workspace.tools) list.add(new Option(t.label, t.id));
+    list.value = tool.id;
+    list.onchange = () => navigate(workspace.id, list.value);
+    $("#find-tool").onclick = () => {
+      $("#search").click();
+      $("#palette input").value = "Studio · ";
+      commands();
+      $("#palette input").focus();
+    };
+  } else if ($(".tabs"))
     chips(
       $(".tabs"),
       workspace.tools.map((t) => t.label),
@@ -191,7 +214,14 @@ function render() {
     container.querySelector("button").onclick = () => navigate("home");
     return;
   }
+  const prefill =
+    pending?.id === workspace.id && pending.tool === tool?.id
+      ? pending.value
+      : "";
+  pending = undefined;
   const ctx = {
+    jump,
+    prefill,
     workspace,
     tool,
     navigate,
@@ -201,6 +231,13 @@ function render() {
   };
   container.innerHTML = "<progress></progress>";
   const instance = view.mount(container, ctx);
+  if (prefill && view !== vault) {
+    const input = container.querySelector("[name=input],#shared");
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.value = prefill;
+  }
+  delete ctx.prefill;
   if (view === home)
     instance.catch((err) => {
       if (!signal.aborted) container.textContent = err.message;

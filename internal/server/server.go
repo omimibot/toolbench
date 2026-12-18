@@ -53,6 +53,7 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 	registerVault(mux, v)
 	registerLinks(mux, jobs)
 	registerStudio(mux)
+	registerPower(mux)
 	registerShare(mux, share)
 	for path, f := range map[string]func() tools.M{"system": tools.System, "ports": tools.Ports} {
 		mux.HandleFunc("GET /api/"+path, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, f()) })
@@ -103,11 +104,12 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 		"security/regex":   tools.Regex,
 		"security/archive": tools.Archive,
 		"security/ignore":  tools.Ignore,
-		"dev/json":         tools.JSON,
-		"dev/jwt":          tools.JWT,
-		"dev/hash":         tools.Hash,
-		"dev/time":         tools.Time,
-		"dev/diff":         tools.Diff,
+		"dev/cron":         tools.Cron, "dev/cidr": tools.CIDR, "dev/color": tools.Color, "dev/secrets": tools.Secrets,
+		"dev/json": tools.JSON,
+		"dev/jwt":  tools.JWT,
+		"dev/hash": tools.Hash,
+		"dev/time": tools.Time,
+		"dev/diff": tools.Diff,
 	} {
 		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
 			select {

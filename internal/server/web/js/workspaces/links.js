@@ -56,7 +56,7 @@ export function mount(el, { tool, signal, api, navigate }) {
       }
     };
   }
-  const parse = (qr) => call("parse", { input: draft, qr });
+  const parse = (qr) => call("parse", { input: $("#shared").value, qr });
   const show = (html) => {
     result.innerHTML = `<article class="stack">${html}</article>`;
   };

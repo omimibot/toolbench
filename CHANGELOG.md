@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Home Smart Paste with local detection and in-memory handoff to the existing workspaces.
+- Added Studio tool search, offline structured data conversion, cron schedules, WCAG contrast checks and secure password, passphrase and ID generation.
+- Added System IPv4/IPv6 subnet calculations and PowerRename with mandatory preview, collision checks, staged moves and persistent last-batch undo.
+
 - Added isolated, time-limited LAN sharing with PIN pairing, offline QR codes, resumable downloads, streamed folder ZIPs, optional receive inboxes, peer discovery and a live transfer log.
 
 - Added Studio image conversion, resizing, rotation, flips, grayscale and data URI export for PNG, JPEG, GIF and uncompressed BMP.

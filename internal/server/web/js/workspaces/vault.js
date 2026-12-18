@@ -4,7 +4,14 @@ import { esc, icon, snack, chips } from "../core.js";
 const password = (label = "Master password", name = "password") =>
   `<label>${label}<input type="password" required name="${name}" autocomplete="${name === "password" ? "current-password" : "new-password"}"></label>`;
 const backup = `<form id="restore"><h2>Restore encrypted backup</h2><p>Restoring replaces all accounts and the master password. Older backups can roll back HOTP counters.</p><label>Backup JSON<input type="file" accept=".json" required></label>${password("Backup password")}<button class="outline">Restore backup</button></form>`;
-export function mount(el, { signal }) {
+export function mount(el, { signal, prefill }) {
+  const expiry = setTimeout(() => {
+    prefill = "";
+  }, 60000);
+  signal.addEventListener("abort", () => {
+    clearTimeout(expiry);
+    prefill = "";
+  });
   let session = "",
     timer,
     tab = 0,
@@ -87,7 +94,11 @@ export function mount(el, { signal }) {
           gate(false);
         }
       });
-      show(0);
+      show(prefill ? 1 : 0);
+      if (prefill) {
+        $("#import textarea").value = prefill;
+        prefill = "";
+      }
       timer = setInterval(guard(poll), 1000);
       await poll();
     });
