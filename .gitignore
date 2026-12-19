@@ -1,9 +1,4 @@
 /toolbench
 /toolbench.exe
-/linux-arm64
-/darwin-arm64
-/windows-amd64.exe
-*.test
-*.out
 .DS_Store
 target/

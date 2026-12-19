@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
+
+- Rewrote Toolbench in Rust with all 114 main API endpoints and the existing CLI flags and output formats.
+- Preserved configuration, rename history and encrypted vault files, including HOTP counters and notes. Added offline compatibility tests using a vault written by the Go implementation.
+- Retained loopback binding, Host and Origin checks, request tokens, vault session controls and network destination restrictions.
+- Kept the Material Design 3 UI and LAN Share client byte-for-byte identical. Cargo embeds both in the release binary.
+- Replaced the Go build and CI jobs with Rust checks, tests and release smoke tests on Linux x64, Linux ARM64 and Windows.
 
 - Added CSV and TSV filtering, sorting, column statistics and exports, plus Draft 2020-12 JSON Schema inference and subset validation in Studio.
 - Added SVG color swatches with CSS export and downloadable favicon packs with PNG, ICO, web manifest and HTML links.
@@ -52,7 +58,7 @@
 - Added optional yt-dlp and ffmpeg discovery, format probing, queued downloads, progress, cancellation and private staging.
 
 - Added a local encrypted Vault workspace with live TOTP and Steam Guard codes, durable HOTP counters, account search, explicit QR reveal, automatic locking, password changes and encrypted backups.
-- Added standard-library QR encoding (versions 1–10, level M), authenticator URI support and bounded Google Authenticator migration previews.
+- Added local QR encoding (versions 1–10, level M), authenticator URI support and bounded Google Authenticator migration previews.
 
 - Added seven embedded workspaces for system inspection, readiness checks, CTF recipes, disk analysis, log triage, security reviews and developer utilities.
 - Added loopback-only serving, per-session request tokens and browser or standalone app launch on Linux and Windows.

@@ -122,21 +122,21 @@ async fn route(s: Arc<Session>, req: Request<Incoming>, ip: String) -> Reply {
             return send(
                 200,
                 "text/html; charset=utf-8",
-                include_bytes!("../../internal/lanshare/client/index.html").as_slice(),
+                include_bytes!("../../assets/lanshare/index.html").as_slice(),
             )
         }
         "/client.js" if get => {
             return send(
                 200,
                 "text/javascript; charset=utf-8",
-                include_bytes!("../../internal/lanshare/client/client.js").as_slice(),
+                include_bytes!("../../assets/lanshare/client.js").as_slice(),
             )
         }
         "/client.css" if get => {
             return send(
                 200,
                 "text/css; charset=utf-8",
-                include_bytes!("../../internal/lanshare/client/client.css").as_slice(),
+                include_bytes!("../../assets/lanshare/client.css").as_slice(),
             )
         }
         "/pair" if post => return pair(&s, body, ip).await,

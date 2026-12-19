@@ -1,4 +1,4 @@
-//! Byte fingerprints from internal/convert and internal/pdf with Go 1.27.5.
+//! Byte fingerprints from the original conversion and PDF packages with Go 1.27.5.
 //! Reconstruct the inputs to avoid checking generated binary files into Git.
 use image::{Rgba, RgbaImage};
 use ring::digest::{digest, SHA256};

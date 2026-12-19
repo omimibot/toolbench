@@ -13,7 +13,7 @@ fn main() {
     for (name, dir, files) in [
         (
             "WEB",
-            "internal/server/web",
+            "web",
             &[
                 "index.html",
                 "js/api.js",
@@ -37,7 +37,7 @@ fn main() {
         ),
         (
             "LAN",
-            "internal/lanshare/client",
+            "assets/lanshare",
             &["index.html", "client.js", "client.css"][..],
         ),
     ] {

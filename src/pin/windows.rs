@@ -136,9 +136,11 @@ pub fn show(data: &[u8], opacity: i64, title: &str) -> io::Result<()> {
             c"SetProcessDpiAwarenessContext".as_ptr().cast(),
         );
         if dpi.is_none_or(|p| {
-            std::mem::transmute::<_, unsafe extern "system" fn(DPI_AWARENESS_CONTEXT) -> i32>(p)(
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-            ) == 0
+            let set_context = std::mem::transmute::<
+                unsafe extern "system" fn() -> isize,
+                unsafe extern "system" fn(DPI_AWARENESS_CONTEXT) -> i32,
+            >(p);
+            set_context(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0
         }) {
             SetProcessDPIAware();
         }

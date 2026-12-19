@@ -1,24 +1,23 @@
 # toolbench
 
-A local workbench for Linux and Windows. Check a service, compare two files, hunt through a log or inspect an archive from one browser window. The Go binary serves its own HTML, CSS, JavaScript and icons. It runs offline, uses only the standard library and needs no frontend build.
+A local workbench for Linux and Windows. Check a service, compare two files, hunt through a log or inspect an archive from one browser window. The Rust binary embeds the HTML, CSS, JavaScript and icons. It runs offline and needs no frontend build.
 
 ## Run it
 
-Build with Go 1.22 or newer. The resulting binary can run on its own.
+Build from the repository root with stable Rust, Cargo and a native C toolchain. Copy the release binary wherever you want to run it.
 
 ### Linux
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o toolbench ./cmd/toolbench
-./toolbench --app
+cargo build --locked --release
+./target/release/toolbench --app
 ```
 
 ### Windows PowerShell
 
 ```powershell
-$env:CGO_ENABLED = '0'
-go build -trimpath -ldflags='-s -w' -o toolbench.exe ./cmd/toolbench
-.\toolbench.exe --open
+cargo build --locked --release
+.\target\release\toolbench.exe --open
 ```
 
 With no flags, toolbench prints a loopback URL with an available port. Open that exact URL and keep the terminal running. Press Ctrl+C to shut down.
@@ -34,7 +33,7 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | `--mem-interval 30` | Run periodic auto-clean every N minutes (`1`–`1440`). |
 | `--clean-now` | Run one memory cleanup pass immediately, print JSON summary and exit. |
 | `--dry-run` | Preview `--clean-now` without modifying memory or deleting files. |
-| `--doctor` | Report OS, architecture, Go version, config directory, companion status and a JSON memory snapshot. |
+| `--doctor` | Report OS, architecture, Rust compiler version, config directory, companion status and a JSON memory snapshot. |
 | `--list-tools` | Print the seven workspaces and their registered tool IDs. |
 | `--version` | Print the version and exit. |
 
@@ -50,7 +49,7 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Analyze | Inspect logs, binary data, certificates and archives, run recipes and test regexes | ctfkit, siftlog, reproof, unpackguard, ignoreproof |
 | Share | Pair nearby devices, send files or folders and optionally receive uploads | Built in |
 
-The tools run in Go. The overview checks PATH for companion commands. The regex checker runs `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
+The overview checks PATH for companion commands. The regex checker runs `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
 
 Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SGVsbG8=`, add `b64d` and `to_hex`, then run the recipe to get `48656c6c6f`. Click a step to remove it. Edit the operation field to supply a rotation or XOR key. End binary recipes with `to_hex` or `b64e` to preserve arbitrary bytes in text output.
 
@@ -69,7 +68,7 @@ Select the star in a workspace header to add or remove the current tool from **H
 
 ## Local search and file verification
 
-- **System → File Search** searches each line for literal text or an RE2 pattern. Use a filename glob such as `*.go` and turn on **Ignore case** as needed. Results use one-based line numbers and byte columns. Hidden names are skipped by default. The search excludes `.git`, `node_modules`, symlinks and files containing a NUL in the first 4 KiB. Lower the limits under **Search limits** to scan fewer than 5,000 candidate files, 4 MiB per file or 500 matches. Partial results indicate a limit or read error.
+- **System → File Search** searches each line for literal text or a regular expression. Use a filename glob such as `*.rs` and turn on **Ignore case** as needed. Results use one-based line numbers and byte columns. Hidden names are skipped by default. The search excludes `.git`, `node_modules`, symlinks and files containing a NUL in the first 4 KiB. Lower the limits under **Search limits** to scan fewer than 5,000 candidate files, 4 MiB per file or 500 matches. Partial results indicate a limit or read error.
 - **System → SHA256SUMS Manifest** hashes regular files, including hidden files, in a directory on the machine running Toolbench. Copy the generated lines or select **Use for verification**. To check an existing manifest, select **Verify** and paste it. Each row reports `OK`, `MISMATCH`, `MISSING` or `UNSAFE`. Use slash-separated relative paths. Absolute paths, traversal and symlinks are unsafe. Generation skips symlinks and rejects names containing backslashes, colons or line breaks. Limits are 5,000 files, 1 GiB of file content and 2 MiB of generated text.
 
 Both directory walks stop at 100,000 entries. Use a stable directory while scanning. The tools read files without writing a manifest to disk.
@@ -115,7 +114,7 @@ Both directory walks stop at 100,000 entries. Use a stable directory while scann
 - **Math, Percentage & Loan Calculator** evaluates expressions locally with a 4096-byte limit and bounded nesting. Try `sqrt(81) + max(2^3, sin(pi/2))`. Angles use radians and `%` means remainder. Percentage mode shows X% of Y, the change from X to Y and X as a percentage of Y. Loan mode estimates fixed monthly payments, total payments and interest for 1–1200 months at a constant annual rate, excluding fees.
 - **Slugifier & Mock Data Generator** turns titles into lowercase, hyphenated slugs, generates 1–20 Lorem ipsum paragraphs or creates 1–200 JSON or CSV records with UUIDs, example.com emails and UTC timestamps.
 
-- **XML Formatter & Validator** formats, minifies or checks XML using Go’s XML decoder. It reports element and attribute counts and the decoder’s line and byte column on failure. Mixed content and namespace prefixes are preserved. Validation checks well-formedness without fetching schemas or external entities.
+- **XML Formatter & Validator** formats, minifies or checks XML. It reports element and attribute counts and the decoder’s line and byte column on failure. Mixed content and namespace prefixes are preserved. Validation checks well-formedness without fetching schemas or external entities.
 - **.env Diff & Redactor** compares one assignment per line, with optional quotes and an `export` prefix. The last duplicate wins. Missing, added and changed keys are relative to the original file. Copy the combined `.env.example` with every value masked, including secrets with unexpected names.
 - **Docker Run to Compose** accepts a command directly or through Home → Smart Paste. It parses quoted arguments without running Docker or expanding shell variables. Check unmapped flag warnings, image and command arguments before using the YAML. Environment values and other credentials remain visible.
 
@@ -123,7 +122,7 @@ Both directory walks stop at 100,000 entries. Use a stable directory while scann
 
 **Analyze → Entity Extractor** groups unique emails, URLs, IPv4 and IPv6 addresses, hashtags, mentions and phone-like strings with counts. Phone matches are approximate. Review the results before using them to redact logs.
 
-**Analyze** decodes PEM certificate chains and certificate signing requests. Inspect SANs, key details and fingerprints locally. Issuer, serial and validity apply only to issued certificates. Decoding does not establish trust. **Regex Tester** uses Go’s RE2 syntax with `i`, `m` and `s` flags. It shows byte offsets and previews replacements such as `$1` or `$name` for the first 500 matches. **Check ReDoS** sends the pattern to the existing checker.
+**Analyze** decodes PEM certificate chains and certificate signing requests. Inspect SANs, key details and fingerprints locally. Issuer, serial and validity apply only to issued certificates. Decoding does not establish trust. **Regex Tester** uses Rust’s `regex` syntax with `i`, `m` and `s` flags. It shows byte offsets and previews replacements such as `$1` or `$name` for the first 500 matches. **Check ReDoS** sends the pattern to the existing checker.
 
 **System → Chmod** accepts octal or symbolic permissions and updates a checkbox grid. Try `4755` or `-rwsr-xr-x`. The optional umask shows permissions at file creation. The calculator never changes files.
 
@@ -155,7 +154,7 @@ On **Home**, paste or type into **Smart Paste**, then choose the suggested tool.
 
 **System → PowerRename** starts with files in one absolute directory. Recursion and directory renaming are opt-in. The preview rejects symlinks and special files and checks up to 10,000 entries. It checks destinations case-insensitively on both platforms.
 
-1. Enter a literal replacement or a Go regular expression with replacements such as `$1`. An optional template then runs on every eligible entry. For example, `{n:03}-{name}{ext}` produces `001-report.txt`. The extension includes its dot. Use `{n}` for unpadded numbering. Case conversion runs last.
+1. Enter a literal replacement or a regular expression with replacements such as `$1`. An optional template then runs on every eligible entry. For example, `{n:03}-{name}{ext}` produces `001-report.txt`. The extension includes its dot. Use `{n}` for unpadded numbering. Case conversion runs last.
 2. Review **Preview**. Apply requires the latest conflict-free preview token and rechecks the directory. Changing a rule requires another preview.
 3. **Undo last batch** uses the last successful batch recorded in `toolbench/rename-undo.json` under the user config directory. This file contains local paths. Undo checks file sizes and modification times before moving files back.
 
@@ -165,7 +164,7 @@ In **Studio**, use the tool selector or **Search tools**.
 
 - **Cron** evaluates five fields in UTC with lists, ranges, steps, weekday and month names, Sunday 0 or 7, and `@hourly`, `@daily`, `@weekly`, `@monthly`. The next ten runs show UTC and host-local time.
 - **Color & Contrast** accepts `#rgb`, `#rrggbb`, `#rrggbbaa`, comma-separated RGB and HSL. It composites transparency over the second color and that background over white. WCAG 2.1 checks use the unrounded ratio.
-- **Password / IDs** samples with Go's crypto/rand. The entropy estimate counts independent random bits per item, excluding timestamps and counters. Passphrases default to ten independent draws from a compact built-in word list. UUIDv7 uses a process-local monotonic millisecond timestamp and counter. Use passwords or passphrases for secrets.
+- **Password / IDs** uses the operating system’s random number generator. The entropy estimate counts independent random bits per item, excluding timestamps and counters. Passphrases default to ten independent draws from a compact built-in word list. UUIDv7 uses a process-local monotonic millisecond timestamp and counter. Use passwords or passphrases for secrets.
 - **Data Converter** processes up to 1 MiB offline. Output keys and columns sort lexically. Use JSON for general structures. The following formats have narrower representations.
 
 | Format | Supported input and output |
@@ -230,19 +229,19 @@ The loopback API uses GET `/api/share/status` and POST `/api/share/{start,stage,
 
 - The main UI listener accepts only `127.0.0.1`. Requests must match the listener's Host and any supplied Origin. Each server start generates a 32-byte random token. The page sends it as `X-Toolbench-Token` on all API requests. This protects browser requests from other sites. Other local processes can fetch the index too. Run as an ordinary user on a trusted machine.
 - For the general analysis tools, local paths resolve on the server relative to its working directory. Paths take precedence over uploads and pasted text. Browser uploads are limited to 4 MiB in the UI. The request body limit is 6 MiB. Binary and archive inspection accept local files up to 64 MiB. Logs and hashes stream from local files. Log lines must fit in 2 MiB.
-- Probes contact the target you enter. HTTP uses GET and follows redirects. Each sample has a three-second network timeout. The success rate is a fraction and percentiles include failures. Try `file:go.mod`, `tcp://127.0.0.1:8088` or `dns://localhost`.
+- Probes contact the target you enter. HTTP uses GET and follows redirects. Each sample has a three-second network timeout. The success rate is a fraction and percentiles include failures. Try `file:Cargo.toml`, `tcp://127.0.0.1:8088` or `dns://localhost`.
 - Disk scans skip symlinks. Duplicate detection groups by size, compares the first 4 KiB and confirms matches with full SHA-256. Savings are logical bytes and may overstate recoverable space for hard links. No files are deleted.
 - Archive inspection reads ZIP, TAR, gzip TAR and bzip2 TAR without extracting files. Limits include 10,000 entries and 16 MiB of expanded entry data. Encrypted ZIP and XZ compression are unsupported.
 - Ignore comparison uses root-level files, common glob rules and a check for explicitly excluded parent directories. It approximates the different ignore dialects. Regex warnings, flag detection, XOR rankings and log indicators are heuristics. JWT signatures remain unverified unless you supply a secret.
 - Linux port ownership depends on access to procfs. Windows uses `netstat -ano` and shows PIDs when available. Disk and process metrics are best effort.
 - Automatic memory cleanup always enforces a configurable cooldown window to prevent thrashing and never deletes files unless opt-in stale temp cleanup is enabled (restricted to old regular files owned by the current user directly inside the OS temp directory; symlinks and subdirectories are skipped). On Windows it trims working sets of accessible user processes via `EmptyWorkingSet`; on Linux, kernel `/proc/sys/vm/drop_caches` runs `sync` first and requires root/`CAP_SYS_ADMIN`, reporting a clear manual command when unprivileged.
-- On Linux ARM64 the stripped binary measured about 5.9 MiB with Go 1.22.12 and 7.1 MiB with Go 1.27.5. The overview used about 11 MiB RSS in a local run. Memory varies with input size and concurrency. The browser has its own memory footprint.
+- On Linux ARM64 with rustc 1.100.0, the stripped release binary measured 8,922,736 bytes (8.51 MiB). The idle server used 6,352 KiB RSS (6.20 MiB) five seconds after startup with `--no-open`, before any requests. Memory usage varies with workload. Browser memory is separate.
 
 ## Architecture and checks
 
-`cmd/toolbench` delegates to `internal/cli` for flags, launch and signal handling. `internal/server` embeds `web/` with `//go:embed`, enforces request checks and dispatches JSON to `internal/tools` and the memory, vault, links and media packages. The UI uses vanilla ES modules and local system fonts.
+`src/main.rs` starts Tokio and calls `src/cli.rs` for flags, launch and shutdown. `src/server/` checks incoming requests and routes them to `src/tools/` and the other modules under `src/`, including memory, vault, links and media. `build.rs` embeds the main UI from `web/` and the LAN Share client from `assets/lanshare/`. Both use vanilla JavaScript and local assets.
 
-GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status`, `/api/vault/codes` and `/api/vault/notes`. POST `title`, `tags` (an array) and `body` to `/api/vault/notes` to create a note. Include its `id` to update it or POST the `id` to `/api/vault/notes/delete` to remove it. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Links uses GET for `/api/links/media/status`. Under `/api/links/`, POST to `parse` with `input` and optional `qr` (original or cleaned), `inspect` or `media/probe` with `url`, `media/download` with `url`, `preset` and optional `subtitles`, or `media/cancel` with `id`. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:go.mod","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
+GET `/api/system`, `/api/ports` and `/api/memory/status` return live telemetry. Vault uses GET for `/api/vault/status`, `/api/vault/codes` and `/api/vault/notes`. POST `title`, `tags` (an array) and `body` to `/api/vault/notes` to create a note. Include its `id` to update it or POST the `id` to `/api/vault/notes/delete` to remove it. Unlocked operations require the additional `X-Vault-Session` header returned as `session` by the unlock endpoint. Send secrets and URIs only in JSON bodies. Links uses GET for `/api/links/media/status`. Under `/api/links/`, POST to `parse` with `input` and optional `qr` (original or cleaned), `inspect` or `media/probe` with `url`, `media/download` with `url`, `preset` and optional `subtitles`, or `media/cancel` with `id`. Other API routes (including `/api/memory/policy` and `/api/memory/clean`) accept JSON POST requests with the session token. For example, send `{"target":"file:Cargo.toml","samples":5}` to `/api/probe` or `{"input":"hello","steps":["b64e"]}` to `/api/ctf/chain` with the session token. Use `path` for a local file or `data` for a Base64 upload.
 
 ### Developer tool API
 
@@ -260,13 +259,12 @@ These POST endpoints accept JSON bodies up to 512 KiB and require the same local
 ### Verification
 
 ```sh
-gofmt -l .
-go vet ./...
-go test -race -cover ./...
-go list -m all
-go run ./cmd/toolbench --version
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+cargo run --locked -- --version
 ```
 
-The race detector requires cgo and a compatible C compiler. The module list should contain only `github.com/omimibot/toolbench`.
+The tests check the 114 main API endpoints against the route inventory and read a vault written by the original Go implementation. The fixture is checked in, so the tests need no Go toolchain.
 
 MIT licensed. See [LICENSE](LICENSE).

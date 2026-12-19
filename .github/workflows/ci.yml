@@ -7,28 +7,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        go: ['1.22.x', '1.24.x']
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version: ${{ matrix.go }}
-          cache: false
-      - name: Check module and formatting
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --all-targets
+      - run: cargo build --locked --release
+      - name: Smoke test release binary
         run: |
-          test "$(go list -m all | tr -d '\r')" = github.com/omimibot/toolbench
-          test -z "$(gofmt -l .)"
-      - run: go vet ./...
-      - run: go test -race -cover ./...
-      - name: Check cross-builds
-        run: |
-          export CGO_ENABLED=0
-          GOOS=linux GOARCH=arm64 go build -o linux-arm64 ./cmd/toolbench
-          GOOS=darwin GOARCH=arm64 go build -o darwin-arm64 ./cmd/toolbench
-          GOOS=windows GOARCH=amd64 go build -o windows-amd64.exe ./cmd/toolbench
-      - run: go run ./cmd/toolbench --version
+          bin=./target/release/toolbench
+          if [[ "$RUNNER_OS" == Windows ]]; then bin+=.exe; fi
+          "$bin" --version
+          "$bin" --list-tools
+          "$bin" --doctor
+          "$bin" --clean-now --dry-run
