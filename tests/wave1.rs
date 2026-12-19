@@ -198,3 +198,42 @@ fn cli_exit_codes_and_inventory() {
     let result: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(result["dry_run"], true);
 }
+
+#[test]
+fn vault_and_links_request_guards() {
+    let s = Server::start();
+    for path in ["vault/status", "links/media/status"] {
+        s.request(&format!("GET /api/{path}"), "", "", 403);
+    }
+    s.request("GET /api/vault/status?x=1", &s.auth, "", 400);
+    s.request(
+        "GET /api/vault/status",
+        &format!("{}X-Vault-Session: a\r\nX-Vault-Session: b\r\n", s.auth),
+        "",
+        400,
+    );
+    s.request("GET /api/vault/codes", &s.auth, "", 401);
+    s.request(
+        "POST /api/links/media/download",
+        &s.auth,
+        r#"{"url":"https://8.8.8.8","preset":"direct","flags":"--exec"}"#,
+        400,
+    );
+    for path in ["inspect", "media/probe"] {
+        s.request(
+            &format!("POST /api/links/{path}"),
+            &s.auth,
+            r#"{"url":"http://127.0.0.1"}"#,
+            400,
+        );
+    }
+    for (path, limit) in [
+        ("links/parse", 64 << 10),
+        ("vault/accounts", 128 << 10),
+        ("vault/backup/import", 5 << 20),
+    ] {
+        let body = format!("{{}}{}", " ".repeat(limit - 1));
+        let result = s.request(&format!("POST /api/{path}"), &s.auth, &body, 400);
+        assert!(result.contains("invalid or oversized JSON request"));
+    }
+}

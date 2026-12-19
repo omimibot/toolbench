@@ -1,5 +1,11 @@
+pub mod auth2fa;
 pub mod cli;
 pub mod config;
+pub mod links;
+pub mod media;
 pub mod memory;
 pub mod platform;
+pub mod qrcode;
+pub mod safehttp;
 pub mod server;
+pub mod vault;

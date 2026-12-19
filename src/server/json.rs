@@ -28,12 +28,15 @@ pub fn decode(bytes: &[u8]) -> Option<Value> {
     d.end().ok()?;
     Some(v)
 }
-pub async fn read(mut body: Incoming, deadline: Instant) -> Option<Value> {
+pub async fn read(body: Incoming, deadline: Instant) -> Option<Value> {
+    limited(body, deadline, LIMIT).await
+}
+pub async fn limited(mut body: Incoming, deadline: Instant, limit: usize) -> Option<Value> {
     timeout_at(deadline, async {
-        let mut buf = Vec::new();
+        let mut buf = zeroize::Zeroizing::new(Vec::new());
         while let Some(frame) = body.frame().await {
             if let Ok(data) = frame.ok()?.into_data() {
-                if data.len() > LIMIT - buf.len() {
+                if data.len() > limit - buf.len() {
                     return None;
                 }
                 buf.extend_from_slice(&data)

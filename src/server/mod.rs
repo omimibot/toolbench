@@ -2,6 +2,7 @@ pub mod assets;
 mod json;
 mod middleware;
 mod response;
+mod routes;
 mod shutdown;
 use crate::{
     memory::{CleanRequest, Manager},
@@ -20,6 +21,9 @@ use tokio::{
 };
 
 struct App {
+    vault: Arc<std::sync::Mutex<crate::vault::Manager>>,
+    media: Arc<crate::media::Manager>,
+    link_slots: Semaphore,
     host: String,
     token: String,
     manager: Arc<Manager>,
@@ -34,6 +38,9 @@ impl App {
             return r;
         }
         let path = req.uri().path();
+        if path.starts_with("/api/vault/") || path.starts_with("/api/links/") {
+            return self.handle_vault_or_links(req, deadline).await;
+        }
         let get = matches!(*req.method(), Method::GET | Method::HEAD);
         let asset = assets::WEB.iter().find(|a| a.route == path);
         let clean = path == "/api/memory/clean";
@@ -126,8 +133,32 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
     getrandom::fill(&mut key).map_err(|e| io::Error::other(e.to_string()))?;
     let token = key.iter().map(|b| format!("{b:02x}")).collect();
     let manager = Arc::new(manager);
+    let path = crate::config::policy_path()
+        .ok_or_else(|| io::Error::other("vault unavailable"))?
+        .with_file_name("vault")
+        .join("vault.json");
+    let vault = Arc::new(std::sync::Mutex::new(crate::vault::Manager::new(path)?));
+    let media = crate::media::Manager::new(
+        std::env::home_dir()
+            .map(|p| p.join("Downloads/Toolbench"))
+            .unwrap_or_default(),
+    );
+    let expiry = tokio::spawn({
+        let vault = vault.clone();
+        async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if let Ok(mut v) = vault.try_lock() {
+                    v.expire()
+                }
+            }
+        }
+    });
     let monitor = tokio::spawn(manager.clone().monitor());
     let app = Arc::new(App {
+        vault,
+        media,
+        link_slots: Semaphore::new(4),
         host,
         token,
         manager,
@@ -149,6 +180,9 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
     }
     drop(listener);
     monitor.abort();
+    expiry.abort();
+    app.media.close().await;
+    app.vault.lock().unwrap().close();
     let _ = stop.send(true);
     tokio::time::timeout(Duration::from_secs(5), async {
         while tasks.join_next().await.is_some() {}
