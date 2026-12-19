@@ -1,97 +1,11 @@
-use serde_json::Value;
+mod common;
+use common::Server;
+use serde_json::{json, Value};
 use std::{
+    fs,
     io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
-    process::{Child, Command, Stdio},
-    time::Duration,
+    net::TcpListener,
 };
-const BIN: &str = env!("CARGO_BIN_EXE_toolbench");
-
-struct Server {
-    child: Child,
-    host: String,
-    auth: String,
-    _config: tempfile::TempDir,
-}
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-impl Server {
-    fn start() -> Self {
-        let config = tempfile::tempdir().unwrap();
-        let mut child = Command::new(BIN)
-            .args(["--no-open", "--addr", "127.0.0.1:0"])
-            .env("XDG_CONFIG_HOME", config.path())
-            .env("AppData", config.path())
-            .env("HOME", config.path())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut url = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut url)
-            .unwrap();
-        let mut s = Self {
-            child,
-            host: url.trim().strip_prefix("http://").unwrap().to_owned(),
-            auth: String::new(),
-            _config: config,
-        };
-        let page = s.request("GET /", "", "", 200);
-        let token = page
-            .split_once("toolbench-token\" content=\"")
-            .unwrap()
-            .1
-            .split('"')
-            .next()
-            .unwrap();
-        assert_eq!(token.len(), 64);
-        s.auth = format!("X-Toolbench-Token: {token}\r\n");
-        s
-    }
-    fn connect(&self) -> TcpStream {
-        let s = TcpStream::connect(&self.host).unwrap();
-        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        s
-    }
-    fn request(&self, route: &str, headers: &str, body: &str, status: u16) -> String {
-        let mut s = self.connect();
-        write!(s,"{route} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",self.host,body.len()).unwrap();
-        let mut response = String::new();
-        s.read_to_string(&mut response).unwrap();
-        let (head, data) = response.split_once("\r\n\r\n").unwrap();
-        assert!(
-            head.starts_with(&format!("HTTP/1.1 {status} ")),
-            "{route}: {head} {data}"
-        );
-        for h in ["cache-control: no-store","x-content-type-options: nosniff","referrer-policy: no-referrer","content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'"]{assert!(head.contains(h),"{head}")}
-        data.to_string()
-    }
-}
-use serde_json::json;
-use std::{fs, net::TcpListener};
-impl Server {
-    fn call(&self, path: &str, data: Value, status: u16) -> Value {
-        let method = if path.ends_with("history") {
-            "GET"
-        } else {
-            "POST"
-        };
-        let raw = self.request(
-            &format!("{method} /api/{path}"),
-            &self.auth,
-            &data.to_string(),
-            status,
-        );
-        serde_json::from_str(&raw).unwrap()
-    }
-    fn post(&self, path: &str, q: Value) -> Value {
-        self.call(path, q, 200)
-    }
-}
 #[test]
 fn contract() {
     let s = Server::start();

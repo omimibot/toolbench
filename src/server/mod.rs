@@ -42,6 +42,7 @@ impl App {
             return r;
         }
         let path = req.uri().path();
+        // Exact power routes (including converters) precede the studio prefix.
         if let Some(route) = crate::tools::route(path) {
             return self.power(req, deadline, route).await;
         }

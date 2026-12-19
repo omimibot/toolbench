@@ -11,15 +11,32 @@ use std::{
     sync::Mutex,
 };
 
+mod ascii;
 mod audit;
 mod binary;
+mod calendar;
 mod codecs;
+mod color;
+mod commands;
 mod crypto;
+mod csvview;
+mod devutil;
+mod document;
 mod files;
+mod generate;
 mod logs;
+mod markup;
 mod network;
+mod numbers;
 mod parse;
 mod rename;
+mod scaffold;
+mod schema;
+mod sql;
+mod text;
+mod typegen;
+mod web;
+pub(crate) use numbers::catalog;
 pub(crate) use rename::Renamer;
 #[derive(Clone, Copy)]
 pub(crate) struct Route {
@@ -40,10 +57,59 @@ pub(crate) fn route(path: &str) -> Option<Route> {
         name,
         limit,
         fields,
-        general: fields == GENERAL && name != "security/http-headers",
+        general: fields == GENERAL && limit == 6 << 20,
     })
 }
 const ROUTES: &[(&str, usize, &str)] = &[
+    ("dev/json", 6 << 20, GENERAL),
+    ("dev/jwt", 6 << 20, GENERAL),
+    ("dev/hash", 6 << 20, GENERAL),
+    ("dev/diff", 6 << 20, GENERAL),
+    ("dev/time", 6 << 20, GENERAL),
+    ("dev/timezones", 512 << 10, "input other"),
+    ("dev/cron", 6 << 20, GENERAL),
+    ("dev/secrets", 6 << 20, GENERAL),
+    ("dev/mock", 512 << 10, "mode input format count"),
+    ("dev/color", 6 << 20, GENERAL),
+    ("dev/ascii", 6 << 20, GENERAL),
+    ("convert/svg", 6 << 20, GENERAL),
+    ("convert/xml", 512 << 10, "input mode"),
+    (
+        "convert/qr",
+        512 << 10,
+        "mode input ssid password security name phone email subject body hidden",
+    ),
+    ("convert/jsx", 512 << 10, "input"),
+    ("convert/css", 512 << 10, "input mode"),
+    ("dev/json-query", 512 << 10, GENERAL),
+    ("dev/json-diff", 512 << 10, GENERAL),
+    ("dev/json-schema", 512 << 10, "mode input schema"),
+    ("dev/json-types", 512 << 10, "input root language"),
+    (
+        "dev/csv-explore",
+        4 << 20,
+        "input delimiter search order export search_column sort_column",
+    ),
+    ("dev/curl", 512 << 10, "input"),
+    ("dev/docker-compose", 512 << 10, "input"),
+    ("dev/sql", 512 << 10, "input mode dialect case"),
+    ("dev/markdown", 512 << 10, "input"),
+    ("dev/text", 512 << 10, "input mode base"),
+    ("dev/calc", 512 << 10, "mode input speed op other"),
+    ("dev/units", 512 << 10, "category from to value"),
+    (
+        "dev/math",
+        512 << 10,
+        "mode input x y principal annual_rate months",
+    ),
+    ("dev/env-diff", 512 << 10, "input other"),
+    ("dev/gitignore", 512 << 10, "presets"),
+    (
+        "dev/nginx",
+        512 << 10,
+        "domain mode upstream tls gzip websocket security_headers",
+    ),
+    ("dev/template", 512 << 10, "template data strict"),
     ("disk/rename/history", 0, RENAME),
     ("analyze/entities", 512 << 10, "input"),
     (
@@ -134,11 +200,12 @@ impl<'de> Visitor<'de> for Route {
                 return Err(A::Error::custom("unknown field"));
             }
             let v = match k.as_str() {
-                "port" | "precision" | "length" | "count" | "samples" | "offset" | "max_files"
-                | "max_file_bytes" | "max_matches" | "validity_days" => {
+                "months" | "base" | "port" | "precision" | "length" | "count" | "samples"
+                | "offset" | "max_files" | "max_file_bytes" | "max_matches" | "validity_days" => {
                     Value::from(map.next_value::<Option<i64>>()?)
                 }
-                "regex" | "case_insensitive" | "skip_hidden" | "diff" | "recursive"
+                "strict" | "hidden" | "tls" | "websocket" | "gzip" | "security_headers"
+                | "regex" | "case_insensitive" | "skip_hidden" | "diff" | "recursive"
                 | "include_dirs" | "allow_loopback" => {
                     Value::from(map.next_value::<Option<bool>>()?)
                 }
@@ -155,7 +222,13 @@ impl<'de> Visitor<'de> for Route {
                     }
                     Value::Null
                 }
-                "steps" => json!(map.next_value::<Option<Vec<Option<String>>>>()?),
+                "value" | "x" | "y" | "principal" | "annual_rate" => {
+                    json!(map.next_value::<Option<f64>>()?)
+                }
+                "presets" | "steps" => json!(map.next_value::<Option<Vec<Option<String>>>>()?),
+                "schema" | "payload" if matches!(self.name, "dev/jwt" | "dev/json-schema") => {
+                    Value::from(map.next_value::<&serde_json::value::RawValue>()?.get())
+                }
                 "payload" => {
                     map.next_value::<serde::de::IgnoredAny>()?;
                     continue;
@@ -165,7 +238,13 @@ impl<'de> Visitor<'de> for Route {
             if !v.is_null()
                 || matches!(
                     k.as_str(),
-                    "precision" | "validity_days" | "skip_hidden" | "headers" | "bits" | "steps"
+                    "precision"
+                        | "validity_days"
+                        | "skip_hidden"
+                        | "headers"
+                        | "bits"
+                        | "steps"
+                        | "presets"
                 )
             {
                 if v.is_null() {
@@ -256,6 +335,40 @@ fn unhex(s: &str) -> Result<Vec<u8>> {
 }
 pub(crate) fn run(route: Route, q: &Query, renamer: &Mutex<Renamer>) -> Result<Value> {
     match route.name {
+        "dev/json" => devutil::json(q),
+        "dev/jwt" => devutil::jwt(q),
+        "dev/hash" => devutil::hash(q),
+        "dev/diff" => devutil::diff(q),
+        "dev/time" => calendar::time(q),
+        "dev/timezones" => calendar::timezones(q),
+        "dev/cron" => calendar::cron(q),
+        "dev/secrets" => generate::secrets(q),
+        "dev/mock" => generate::mock(q),
+        "dev/color" => color::color(q),
+        "dev/ascii" => ascii::ascii(q),
+        "convert/svg" => markup::svg(q),
+        "convert/xml" => markup::xml(q),
+        "convert/qr" => web::qr(q),
+        "convert/jsx" => web::jsx(q),
+        "convert/css" => web::css(q),
+        "dev/json-query" => document::json_query(q),
+        "dev/json-diff" => document::json_diff(q),
+        "dev/json-schema" => schema::json_schema(q),
+        "dev/json-types" => typegen::json_types(q),
+        "dev/csv-explore" => csvview::csv_explore(q),
+        "dev/curl" => commands::curl(q),
+        "dev/docker-compose" => commands::docker_compose(q),
+        "dev/sql" => sql::sql(q),
+        "dev/markdown" => text::markdown(q),
+        "dev/text" => text::text(q),
+        "dev/calc" => numbers::calc(q),
+        "dev/units" => numbers::units(q),
+        "dev/math" => numbers::math(q),
+        "dev/env-diff" => scaffold::env_diff(q),
+        "dev/gitignore" => scaffold::gitignore(q),
+        "dev/nginx" => scaffold::nginx(q),
+        "dev/template" => scaffold::template(q),
+
         "disk/analyze" | "disk/duplicates" => files::disk(q, route.name.ends_with("duplicates")),
         "system/search" => files::search(q),
         "system/manifest" => files::manifest(q),
@@ -280,17 +393,27 @@ pub(crate) fn run(route: Route, q: &Query, renamer: &Mutex<Renamer>) -> Result<V
 }
 #[test]
 fn route_contract() {
-    assert_eq!(ROUTES.len(), 36);
-    assert_eq!(ROUTES.iter().map(|r| r.0).collect::<HashSet<_>>().len(), 36);
+    assert_eq!(ROUTES.len(), 69);
+    assert_eq!(ROUTES.iter().map(|r| r.0).collect::<HashSet<_>>().len(), 69);
     assert_eq!(
         ROUTES
             .iter()
             .filter(|r| route(&format!("/api/{}", r.0)).unwrap().general)
             .count(),
-        14
+        24
     );
+    let inventory = include_str!("../../tests/fixtures/api-f586a18.csv");
     for (name, _, _) in ROUTES {
         let route = route(&format!("/api/{name}")).unwrap();
+        let method = if route.limit == 0 { "GET" } else { "POST" };
+        let size = if route.limit == 0 {
+            String::new()
+        } else {
+            route.limit.to_string()
+        };
+        let group = if route.general { "general/4" } else { "" };
+        let row = format!("{method},/api/{name},{size},{group}");
+        assert!(inventory.lines().any(|line| line == row), "{row}");
         assert!(route.decode(b"{}").is_some());
         assert!(route.decode(br#"{"unexpected":null}"#).is_none(), "{name}");
     }
@@ -390,4 +513,25 @@ impl<'a> Pattern<'a> {
             Self::Wild(re) => re.is_match(name),
         }
     }
+}
+
+fn json_escape(s: String) -> String {
+    s.replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+fn literal(s: &str) -> String {
+    json_escape(json!(s).to_string())
+}
+fn html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&#34;")
+        .replace('\'', "&#39;")
+}
+fn url_escape(s: &str) -> String {
+    codecs::url_encode(s.as_bytes())
 }

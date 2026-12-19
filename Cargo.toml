@@ -5,6 +5,8 @@ edition = "2021"
 
 [dependencies]
 anyhow = "1"
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+quick-xml = "0.38"
 walkdir = "2"
 path-clean = "1"
 sha2 = "0.10"
@@ -43,7 +45,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 subtle = "2"
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = { version = "1", features = ["raw_value", "arbitrary_precision"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tempfile = "3"
 ring = "0.17"
@@ -52,6 +54,7 @@ data-encoding = "2"
 qrcodegen = "1"
 png = { version = "0.18", default-features = false }
 regex = "1"
+regex-syntax = "0.8"
 url = "2"
 percent-encoding = "2"
 html-escape = "0.2"

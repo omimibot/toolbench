@@ -275,6 +275,20 @@ pub(super) fn unescape(b: &[u8]) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+pub(super) fn url_encode(b: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(b.len());
+    for &c in b {
+        if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
+            out.push(c as char)
+        } else if c == 32 {
+            out.push('+')
+        } else {
+            write!(out, "%{c:02X}").unwrap()
+        }
+    }
+    out
+}
 fn transform(b: &[u8], step: &str) -> Result<Vec<u8>> {
     let (op, arg) = step.split_once(':').unwrap_or((step, ""));
     let s = || std::str::from_utf8(b);
@@ -307,20 +321,7 @@ fn transform(b: &[u8], step: &str) -> Result<Vec<u8>> {
         )?,
         "to_hex" => HEXLOWER.encode(b).into_bytes(),
         "from_hex" => unhex(s()?)?,
-        "urle" => {
-            let mut out = vec![];
-            for &c in b {
-                if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
-                    out.push(c)
-                } else if c == 32 {
-                    out.push(b'+')
-                } else {
-                    out.push(b'%');
-                    out.extend(HEXUPPER.encode(&[c]).bytes())
-                }
-            }
-            out
-        }
+        "urle" => url_encode(b).into_bytes(),
         "urld" => unescape(b)?,
         "rev" => String::from_utf8_lossy(b)
             .chars()

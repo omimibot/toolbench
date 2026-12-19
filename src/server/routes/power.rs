@@ -7,7 +7,12 @@ impl App {
         deadline: Instant,
         route: Route,
     ) -> Reply {
-        let allowed = if route.limit == 0 {
+        let allowed = if req.uri().path() == "/api/dev/units" {
+            if matches!(*req.method(), Method::GET | Method::HEAD) {
+                return json(200, tools::catalog());
+            }
+            "GET, HEAD, POST"
+        } else if route.limit == 0 {
             "GET, HEAD"
         } else {
             "POST"
