@@ -1,0 +1,17 @@
+{
+  "enabled": false,
+  "mode": "both",
+  "threshold_percent": 82.5,
+  "interval_minutes": 30,
+  "poll_seconds": 15,
+  "cooldown_seconds": 120,
+  "trim_processes": false,
+  "drop_caches": false,
+  "drop_caches_level": 1,
+  "clean_temp": false,
+  "temp_min_age_minutes": 60,
+  "exclude_processes": [
+    "Web Browser",
+    "toolbench"
+  ]
+}

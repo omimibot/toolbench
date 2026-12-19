@@ -1,0 +1,47 @@
+use http_body_util::BodyExt;
+use hyper::body::Incoming;
+use serde::de::{Deserializer, MapAccess, Visitor};
+use serde_json::{Map, Value};
+use std::fmt;
+use tokio::time::{timeout_at, Instant};
+pub const INVALID: &str = "invalid or oversized JSON request";
+const LIMIT: usize = 1 << 20;
+
+// Fold keys as they arrive so later case variants win in wire order.
+struct Fields;
+impl<'de> Visitor<'de> for Fields {
+    type Value = Value;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a request object")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        let mut fields = Map::new();
+        while let Some((key, value)) = map.next_entry::<String, Value>()? {
+            fields.insert(key.to_ascii_lowercase(), value);
+        }
+        Ok(Value::Object(fields))
+    }
+}
+pub fn decode(bytes: &[u8]) -> Option<Value> {
+    let mut d = serde_json::Deserializer::from_slice(bytes);
+    let v = (&mut d).deserialize_map(Fields).ok()?;
+    d.end().ok()?;
+    Some(v)
+}
+pub async fn read(mut body: Incoming, deadline: Instant) -> Option<Value> {
+    timeout_at(deadline, async {
+        let mut buf = Vec::new();
+        while let Some(frame) = body.frame().await {
+            if let Ok(data) = frame.ok()?.into_data() {
+                if data.len() > LIMIT - buf.len() {
+                    return None;
+                }
+                buf.extend_from_slice(&data)
+            }
+        }
+        decode(&buf)
+    })
+    .await
+    .ok()
+    .flatten()
+}
