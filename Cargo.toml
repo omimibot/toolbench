@@ -4,6 +4,26 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+anyhow = "1"
+walkdir = "2"
+path-clean = "1"
+sha2 = "0.10"
+sha1 = "0.10"
+md-5 = "0.10"
+bs58 = "0.5"
+tar = { version = "0.4", default-features = false }
+bzip2-rs = "0.1"
+x509-parser = { version = "0.18", features = ["verify"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rsa = "0.9"
+rand = "0.8"
+p256 = "0.13"
+p384 = "0.13"
+p521 = "0.13"
+p224 = "0.13"
+ed25519-dalek = { version = "2", features = ["pkcs8", "rand_core"] }
+pem = "3"
+hickory-resolver = "0.25"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
 gif = "0.14"
 adler2 = "2"
@@ -44,6 +64,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+same-file = "1"
 windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_System_LibraryLoader",
     "Win32_System_JobObjects", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation",

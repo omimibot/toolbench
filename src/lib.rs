@@ -13,4 +13,5 @@ pub mod platform;
 pub mod qrcode;
 pub mod safehttp;
 pub mod server;
+mod tools;
 pub mod vault;

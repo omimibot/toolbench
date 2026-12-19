@@ -70,3 +70,4 @@ impl App {
         }
     }
 }
+mod power;

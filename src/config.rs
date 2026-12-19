@@ -8,3 +8,7 @@ pub fn policy_path() -> Option<PathBuf> {
     }?;
     Some(base.join("toolbench/memory-policy.json"))
 }
+
+pub fn data_dir() -> Option<PathBuf> {
+    policy_path()?.parent().map(std::path::Path::to_owned)
+}

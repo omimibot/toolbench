@@ -22,6 +22,7 @@ use tokio::{
 };
 
 struct App {
+    renamer: Arc<std::sync::Mutex<crate::tools::Renamer>>,
     share: crate::lanshare::Manager,
     studio: Arc<Semaphore>,
     vault: Arc<std::sync::Mutex<crate::vault::Manager>>,
@@ -41,6 +42,9 @@ impl App {
             return r;
         }
         let path = req.uri().path();
+        if let Some(route) = crate::tools::route(path) {
+            return self.power(req, deadline, route).await;
+        }
         if path.starts_with("/api/share/") {
             return self.share(req, deadline).await;
         }
@@ -165,6 +169,7 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
     });
     let monitor = tokio::spawn(manager.clone().monitor());
     let app = Arc::new(App {
+        renamer: Default::default(),
         share: Default::default(),
         studio: Arc::new(Semaphore::new(1)),
         vault,
