@@ -8,6 +8,20 @@ import (
 )
 
 func registerPower(mux *http.ServeMux) {
+	postToolLimit(mux, "dev/csv-explore", 4<<20, tools.CSVExplore)
+	postTool(mux, "dev/json-schema", tools.JSONSchema)
+	mux.HandleFunc("POST /api/system/http-client", func(w http.ResponseWriter, r *http.Request) {
+		var q tools.HTTPRequest
+		if !decodeStrict(w, r, 2<<20, &q) {
+			return
+		}
+		d, e := tools.HTTPClient(r.Context(), q)
+		if e != nil {
+			fail(w, 400, e.Error())
+			return
+		}
+		reply(w, 200, d)
+	})
 	postTool(mux, "convert/jsx", tools.JSX)
 	postTool(mux, "convert/css", tools.CSS)
 	postTool(mux, "dev/math", tools.Math)

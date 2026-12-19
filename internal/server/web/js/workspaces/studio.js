@@ -1,5 +1,5 @@
 import { icon, fmt, snack } from "../core.js";
-function read(file) {
+export function read(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",")[1]);

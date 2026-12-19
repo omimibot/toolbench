@@ -45,3 +45,23 @@ func TestPinBeforeStartup(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticsAndInventory(t *testing.T) {
+	for flag, want := range map[string][]string{"--doctor": {"OS ", "Arch ", "Go go", "Config directory", "yt-dlp", "ffmpeg", "reproof", "python3", "tkinter", "Memory telemetry"}, "--list-tools": {"Home", "System", "Links", "Studio", "Analyze", "Vault", "Share", "csv-explore", "favicon", "palette", "http-client", "regex-test", "json-schema"}} {
+		var out, err bytes.Buffer
+		if Run([]string{flag}, &out, &err) != 0 {
+			t.Fatal(err.String())
+		}
+		for _, s := range want {
+			if !strings.Contains(out.String(), s) {
+				t.Errorf("missing %s", s)
+			}
+		}
+		if flag == "--doctor" {
+			_, raw, _ := strings.Cut(out.String(), "Memory telemetry\n")
+			if !json.Valid([]byte(raw)) {
+				t.Fatal(raw)
+			}
+		}
+	}
+}

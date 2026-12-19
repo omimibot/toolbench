@@ -129,13 +129,7 @@ func (c *Client) Fetch(ctx context.Context, raw string, limit int64, open func(R
 		if e != nil {
 			return out, e
 		}
-		tr := http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			_, port, e := net.SplitHostPort(addr)
-			if e != nil {
-				return nil, e
-			}
-			return c.dial(ctx, network, net.JoinHostPort(ip, port))
-		}}
+		tr := c.transport(ip)
 		res, e := tr.RoundTrip(req)
 		if e != nil {
 			return out, e
@@ -173,4 +167,39 @@ func (c *Client) Fetch(ctx context.Context, raw string, limit int64, open func(R
 		}
 		return out, e
 	}
+}
+
+// RoundTrip sends exactly one request. Explicit localhost access never uses DNS.
+func (c *Client) RoundTrip(req *http.Request, allowLoopback bool) (*http.Response, error) {
+	u := req.URL
+	if u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.HasSuffix(u.Host, ":") {
+		return nil, invalid
+	}
+	ip := ""
+	if allowLoopback {
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1":
+			ip = "127.0.0.1"
+		case "::1":
+			ip = "::1"
+		}
+	}
+	if ip == "" {
+		_, pinned, err := c.resolve(req.Context(), u.String())
+		if err != nil {
+			return nil, err
+		}
+		ip = pinned
+	}
+	return c.transport(ip).RoundTrip(req)
+}
+
+func (c *Client) transport(ip string) *http.Transport {
+	return &http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		_, port, e := net.SplitHostPort(addr)
+		if e != nil {
+			return nil, e
+		}
+		return c.dial(ctx, network, net.JoinHostPort(ip, port))
+	}}
 }

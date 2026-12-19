@@ -1,3 +1,4 @@
+import { explorers } from "./explorers.js";
 import { utilities } from "./utilities.js";
 import { suite } from "./suite.js";
 import { rename } from "./rename.js";
@@ -447,6 +448,7 @@ function output(el, data) {
 }
 export function mount(el, ctx) {
   const { api, tool, workspace } = ctx;
+  if (explorers(el, ctx)) return;
   if (utilities(el, ctx)) return;
   if (suite(el, ctx)) return;
   const $ = (s) => el.querySelector(s);

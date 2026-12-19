@@ -34,23 +34,21 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | `--mem-interval 30` | Run periodic auto-clean every N minutes (`1`–`1440`). |
 | `--clean-now` | Run one memory cleanup pass immediately, print JSON summary and exit. |
 | `--dry-run` | Preview `--clean-now` without modifying memory or deleting files. |
+| `--doctor` | Report OS, architecture, Go version, config directory, companion status and a JSON memory snapshot. |
+| `--list-tools` | Print the seven workspaces and their registered tool IDs. |
 | `--version` | Print the version and exit. |
 
 ## Workspaces
 
 | Workspace | What you can do | Related CLI |
 | --- | --- | --- |
-| Overview | Inspect host details, live RAM usage, quick memory clean, disk space, filterable listening ports and available tools | All seven |
+| Home | Inspect host details, favorites and recently used tools | All seven |
+| System | Monitor memory, inspect disks, find duplicates, probe services and send API requests | waitkit, dupsweep |
+| Vault | Generate codes, store encrypted notes and manage encrypted backups | Built in |
+| Links | Clean URLs, generate QR codes, inspect pages and fetch authorized media | Optional yt-dlp and ffmpeg |
+| Studio | Explore tables, infer schemas, convert images and documents and format code | Built in |
+| Analyze | Inspect logs, binary data, certificates and archives, run recipes and test regexes | ctfkit, siftlog, reproof, unpackguard, ignoreproof |
 | Share | Pair nearby devices, send files or folders and optionally receive uploads | Built in |
-| Links | Clean share text, convert Bilibili IDs, generate QR codes, inspect pages and fetch authorized media | Optional yt-dlp and ffmpeg |
-| Vault | Generate and copy TOTP, HOTP and Steam Guard codes, store encrypted notes and manage encrypted backups | Built in |
-| Memory & Auto-Clean | Live RAM pressure chart, top memory processes, manual or dry-run cleanup, and background threshold/interval auto-clean policy | Built in |
-| Net & Probes | Check TCP, HTTP(S), DNS or files and chart up to 100 samples | waitkit |
-| CTF & Crypto | Chain encodings, ciphers and hashes, rank XOR candidates, drag a crib or inspect binary data | ctfkit |
-| Disk & Dupes | Find large directories and files, compare extensions and preview duplicates | dupsweep |
-| Logs & Forensics | Triage text, JSONL, logfmt and gzip logs, group errors and rank suspicious IPs | siftlog |
-| Security Suite | Check regexes, audit archives and compare ignore rules | reproof, unpackguard, ignoreproof |
-| Studio | Convert images, assemble PDFs, pin images, sign and verify JWTs, format and validate JSON, diff lines, convert timestamps and verify checksums | Built in |
 
 The tools run in Go. The overview checks PATH for companion commands. The regex checker runs `reproof --format json` when available. If it cannot obtain a JSON report, it checks for nested repetitions and overlapping alternatives locally.
 
@@ -59,6 +57,15 @@ Use **Ctrl+K** to jump directly to a tool. For example, select Recipe, paste `SG
 The Material Design 3 interface uses a navigation rail, tonal surfaces, pill indicators, filter chips, outlined inputs and inline SVG icons. Choose Google Blue, Teal, Forest Green or Violet and switch between light and dark mode. The browser stores these preferences per origin. Use a fixed port to keep them across restarts.
 
 Select the star in a workspace header to add or remove the current tool from **Home → Favorites**. Home also shows the six most recently opened tools. Both lists store only registered IDs in browser local storage. Inputs, filenames, JWTs and secrets stay out of these lists.
+
+## Exploring data and testing APIs
+
+- **Studio → CSV / TSV Explorer** accepts pasted text or a file with a unique header row. Choose comma, tab, semicolon or pipe, or let Toolbench detect it. Search across columns or enter a header name to scope the filter. Sort by a column in either direction. The preview shows up to 200 matches. Statistics and CSV, JSON or Markdown downloads cover all matches among the first 5,000 data rows. Unique counts exclude empty cells. JSON keeps cell values as strings.
+- **Studio → Dominant Color Palette** ranks up to eight RGB groups by visible pixel share. Transparent pixels contribute nothing. Copy the CSS `:root` variables or read HEX, RGB and HSL beside each swatch.
+- **Studio → Favicon ZIP & ICO** fits one image onto transparent squares. Extract the ZIP at the site root, customize `site.webmanifest` and paste `links.html` into the page head. The bundle includes PNGs at 16, 32, 180, 192 and 512 pixels and a two-entry PNG-based `favicon.ico`. Both image tools accept PNG, JPEG, GIF or BMP up to 16 MiB, 8,192 pixels per side and 25 million pixels.
+- **Studio → JSON Schema** infers Draft 2020-12 types and shared required keys from a sample. Edit the input or schema and choose **Validate** for JSON-path errors. The subset covers `type`, `required`, `properties`, `additionalProperties`, `items`, `enum`, `const`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern` (RE2), `minItems` and `maxItems`. Other keywords are ignored.
+- **System → HTTP API Tester** sends GET, POST, PUT, PATCH, DELETE or HEAD with optional JSON-formatted headers and a text body. Toolbench pins the connection to a public address on port 80 or 443, bypasses proxies, returns redirects directly and keeps no cookie jar. **Allow loopback** (`allow_loopback=true`) additionally permits `127.0.0.1`, `[::1]` and `localhost` on custom ports. Use it only with trusted local servers. Private LAN, link-local, metadata and CGNAT addresses remain blocked. Requests time out after ten seconds and responses are limited to 2 MiB. Review generated curl commands before sharing them because they include supplied credentials.
+- **Analyze → Regex Tester** includes a collapsible RE2 cheat sheet. Select Email, IPv4, SemVer, UUID, ISO Date or URL to populate the pattern and preview matches.
 
 ## Local search and file verification
 

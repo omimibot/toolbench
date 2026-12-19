@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/omimibot/toolbench/internal/memory"
 	"github.com/omimibot/toolbench/internal/pin"
@@ -69,11 +70,31 @@ func Run(args []string, out, stderr io.Writer) int {
 	path := f.String("pin-window", "", "controlled pin image")
 	opacity := f.Int("pin-opacity", 100, "pin opacity (20–100)")
 	title := f.String("pin-title", "Toolbench", "pin window title")
+	doctor := f.Bool("doctor", false, "show environment and memory diagnostics")
+	list := f.Bool("list-tools", false, "list workspaces and tool IDs")
 	version := f.Bool("version", false, "show version")
 	if e := f.Parse(args); e == flag.ErrHelp {
 		return 0
 	} else if e != nil || f.NArg() != 0 {
 		return 2
+	}
+	if *doctor {
+		diagnostics(out)
+		return 0
+	}
+	if *list {
+		spaces, e := server.Workspaces()
+		if e != nil {
+			fmt.Fprintln(stderr, e)
+			return 1
+		}
+		for _, s := range spaces {
+			fmt.Fprintf(out, "%s (%s)\n", s.Label, s.ID)
+			for _, t := range s.Tools {
+				fmt.Fprintln(out, "  "+t.ID)
+			}
+		}
+		return 0
 	}
 	pinMode := false
 	f.Visit(func(option *flag.Flag) {
@@ -141,4 +162,35 @@ func Run(args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func diagnostics(out io.Writer) {
+	fmt.Fprintf(out, "OS %s · Arch %s · Go %s\n", runtime.GOOS, runtime.GOARCH, runtime.Version())
+	path := memory.DefaultConfigPath()
+	status := "unavailable"
+	if path != "" {
+		path = filepath.Dir(path)
+		if info, e := os.Stat(path); e == nil && info.IsDir() {
+			status = "present"
+		} else if os.IsNotExist(e) {
+			status = "not created"
+		}
+	}
+	fmt.Fprintln(out, "Config directory", path, status)
+	for _, name := range []string{"yt-dlp", "ffmpeg", "reproof", "python3"} {
+		path, e := exec.LookPath(name)
+		if e != nil {
+			path = "unavailable"
+		}
+		fmt.Fprintln(out, name, path)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tk := "unavailable"
+	if exec.CommandContext(ctx, "python3", "-I", "-c", "import tkinter").Run() == nil {
+		tk = "available"
+	}
+	fmt.Fprintln(out, "tkinter", tk)
+	fmt.Fprintln(out, "Memory telemetry")
+	json.NewEncoder(out).Encode(memory.NewManager(memory.WithConfigPath("")).Status().Snapshot)
 }

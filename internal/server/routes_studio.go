@@ -31,6 +31,36 @@ func registerStudio(mux *http.ServeMux) {
 			run(w, r)
 		})
 	}
+	for _, name := range []string{"palette", "favicon"} {
+		heavy("convert/"+name, 22<<20, func(w http.ResponseWriter, r *http.Request) {
+			var q struct{ Image []byte }
+			if !studioJSON(w, r, &q) {
+				return
+			}
+			m, e := convert.Decode(q.Image, convert.Options{})
+			if e != nil {
+				fail(w, 400, e.Error())
+				return
+			}
+			if name == "palette" {
+				result, e := convert.Palette(m)
+				if e != nil {
+					fail(w, 400, e.Error())
+					return
+				}
+				reply(w, 200, result)
+				return
+			}
+			b, e := convert.Favicon(m)
+			if e != nil {
+				fail(w, 400, e.Error())
+				return
+			}
+			w.Header().Set("Content-Type", "application/zip")
+			w.Header().Set("Content-Disposition", `attachment; filename="favicon.zip"`)
+			w.Write(b)
+		})
+	}
 	heavy("convert/gif", 90<<20, func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Frames imageList

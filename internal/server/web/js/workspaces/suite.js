@@ -39,6 +39,31 @@ const numeric = (name, label, value, min = "", max = "", step = "any") =>
   `<label>${label}<input name="${name}" type="number" required min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const toggle = (name, label, checked = false) =>
   `<label class="row"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}>${label}</label>`;
+const octet = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+const regexPresets = {
+  Email: String.raw`(?i)\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b`,
+  IPv4: String.raw`\b(?:${octet}\.){3}${octet}\b`,
+  SemVer: String.raw`\b(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[\w.-]+)?(?:\+[\w.-]+)?\b`,
+  UUID: String.raw`(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`,
+  "ISO Date": String.raw`\b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b`,
+  URL: String.raw`(?i)https?://[^\s<>"']+`,
+};
+const cheatSheet = String.raw`<details><summary>Regex Cheat Sheet</summary><div class="row" id="patterns"></div>
+${table(
+  ["RE2", "Meaning"],
+  [
+    ["^ · $", "Start · end"],
+    [". · \\d · \\w · \\s", "Any · digit · word · whitespace"],
+    ["[a-z] · [^a-z]", "Range · excluded range"],
+    ["* · + · ?", "Zero or more · one or more · optional"],
+    ["{n,m}", "Between n and m"],
+    ["(…) · (?:…)", "Capture · group only"],
+    ["a|b", "Either alternative"],
+    ["\\b", "Word boundary"],
+    ["$1 · $name", "Replacement captures"],
+  ],
+)}
+<small>Presets find common formats. RE2 excludes lookaround and backreferences.</small></details>`;
 const definitions = {
   search: [
     "system/search",
@@ -259,7 +284,8 @@ const definitions = {
   x509: ["security/x509", area("PEM certificate chain or CSR"), "Decode"],
   "regex-test": [
     "security/regex-test",
-    `<label>Pattern<input name="pattern" spellcheck="false" placeholder="(?P&lt;word&gt;\\w+)"></label><div class="row">${["i · Ignore case", "m · Multiline", "s · Dot matches newline"].map((s) => `<label class="row"><input type="checkbox" value="${s[0]}">${s}</label>`).join("")}</div>${area("Test text")}<label>Replacement<input name="replacement" placeholder="$1 or $name"></label>`,
+    cheatSheet +
+      `<label>Pattern<input name="pattern" spellcheck="false" placeholder="(?P&lt;word&gt;\\w+)"></label><div class="row">${["i · Ignore case", "m · Multiline", "s · Dot matches newline"].map((s) => `<label class="row"><input type="checkbox" value="${s[0]}">${s}</label>`).join("")}</div>${area("Test text")}<label>Replacement<input name="replacement" placeholder="$1 or $name"></label>`,
     "Test regex",
   ],
   chmod: [
@@ -339,6 +365,17 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       form.key.parentElement.hidden = form.algorithm.value !== "vigenere";
       form.format.closest("div").hidden = form.algorithm.value !== "gzip";
     };
+  if (id === "regex-test")
+    chips(
+      form.querySelector("#patterns"),
+      Object.keys(regexPresets),
+      -1,
+      (i) => {
+        form.pattern.value = Object.values(regexPresets)[i];
+        form.pattern.dispatchEvent(new Event("input", { bubbles: true }));
+        form.pattern.focus();
+      },
+    );
   if (form.pattern)
     form.querySelector(".tonal").onclick = () =>
       jump("analyze", "regex-redos", form.pattern.value);

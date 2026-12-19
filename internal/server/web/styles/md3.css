@@ -1199,3 +1199,4 @@ form label[hidden] {
   padding-block: 12px;
 }
 .suite [data-mode][hidden] { display: none; }
+.suite .preview img { display: block; width: 100%; max-height: 280px; object-fit: contain; border-radius: 16px; }

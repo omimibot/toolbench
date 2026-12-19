@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"path"
@@ -64,4 +65,21 @@ func registerAssets(mux *http.ServeMux, token string) {
 			w.Write(file.body)
 		})
 	}
+}
+
+type Workspace struct {
+	ID, Label string
+	Tools     []struct{ ID string }
+}
+
+// Workspaces reads the same JSON array that drives browser navigation.
+func Workspaces() ([]Workspace, error) {
+	data, err := assets.ReadFile("web/js/registry.js")
+	if err != nil {
+		return nil, err
+	}
+	_, data, _ = bytes.Cut(data, []byte("export const workspaces = "))
+	var result []Workspace
+	err = json.Unmarshal(bytes.TrimSuffix(bytes.TrimSpace(data), []byte(";")), &result)
+	return result, err
 }

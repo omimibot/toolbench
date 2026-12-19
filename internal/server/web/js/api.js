@@ -11,7 +11,12 @@ export async function api(path, data, signal, session) {
     options.body = JSON.stringify(data);
   }
   const response = await fetch("/api/" + path, options);
-  if (response.ok && response.headers.get("Content-Type") === "application/pdf")
+  if (
+    response.ok &&
+    ["application/pdf", "application/zip"].includes(
+      response.headers.get("Content-Type"),
+    )
+  )
     return response.blob();
   const result = await response.json();
   if (!response.ok)

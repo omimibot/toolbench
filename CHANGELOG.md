@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added CSV and TSV filtering, sorting, column statistics and exports, plus Draft 2020-12 JSON Schema inference and subset validation in Studio.
+- Added SVG color swatches with CSS export and downloadable favicon packs with PNG, ICO, web manifest and HTML links.
+- Added the System HTTP API Tester with pinned public destinations and opt-in loopback access.
+- Added six regex presets and an RE2 cheat sheet in Analyze, plus `--doctor` and `--list-tools`.
+
 - Added bounded local File Search, SHA256SUMS generation and verification, and IPv4/IPv6 conversion in System.
 - Added offline .gitignore and Nginx generators and data-only template expansion in Studio.
 - Added offline User-Agent parsing in Analyze.
