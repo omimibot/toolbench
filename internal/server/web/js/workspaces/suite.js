@@ -29,7 +29,42 @@ const hexSource = (label, name, path, file) => `
 <label>${label}<textarea name="${name}" rows="3" spellcheck="false"></textarea></label>
 <div class="field-grid"><label>Upload · 64 MiB max<input type="file" data-file="${file}"></label>
 <label>Local file path<input name="${path}"></label></div>`;
+const languages = {
+  go: "Go",
+  typescript: "TypeScript",
+  rust: "Rust",
+  python: "Python",
+};
 const definitions = {
+  "json-types": [
+    "dev/json-types",
+    area("JSON sample") +
+      `<div class="field-grid"><label>Root type<input name="root" placeholder="Root"></label>${select("Language", "language", { all: "All languages", ...languages })}</div>`,
+    "Generate types",
+  ],
+  protobuf: [
+    "analyze/protobuf",
+    area("Wire bytes · 1 MiB maximum") +
+      select("Encoding", "encoding", { hex: "Hex", base64: "Base64" }) +
+      "<small>Nested messages are inferred. Text and hex previews show up to 64 bytes.</small>",
+    "Decode",
+  ],
+  mac: [
+    "system/mac",
+    `<label>MAC address<input name="input" placeholder="B8:27:EB:12:34:56"></label><small>Accepts colon, hyphen, dotted or bare hex. Vendor hints use a partial offline list.</small><button type="button" class="tonal">Generate local unicast MAC</button>`,
+    "Analyze",
+  ],
+  timezones: [
+    "dev/timezones",
+    `<label>Timestamp<input name="input" placeholder="now"></label><label>Compare with (optional)<input name="other" placeholder="2026-12-31T18:00:00Z"></label><small>ISO 8601, Unix seconds or milliseconds, or now. Dates without a zone use UTC. Business hours run from 09:00 to 18:00 on weekdays.</small>`,
+    "Convert",
+  ],
+  "key-inspect": [
+    "security/key-inspect",
+    area("Unencrypted PEM private or public key") +
+      `<label>Certificate or CSR (optional)<textarea name="other" rows="5" spellcheck="false"></textarea></label><small>Processed in memory. Matching checks public keys only and does not establish trust.</small>`,
+    "Inspect key",
+  ],
   hex: [
     "analyze/hex",
     hexSource("Paste text, upload or enter a path", "input", "path", "data") +
@@ -130,6 +165,8 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
   if (form.pattern)
     form.querySelector(".tonal").onclick = () =>
       jump("analyze", "regex-redos", form.pattern.value);
+  if (id === "mac")
+    form.querySelector(".tonal").onclick = () => run(false, true);
   function draw(d) {
     let raw = d.output ?? JSON.stringify(d.blocks, null, 2);
     result.innerHTML = `<div class="between"><h2>${id === "markdown" ? "Preview" : "Result"}</h2><button class="icon" title="Copy result">${icon("copy")}</button></div><div class="stack detail"></div><pre></pre>`;
@@ -206,7 +243,77 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
         detail.append(section);
       }
     }
-    if (d.bits) {
+    if (id === "mac") {
+      form.input.value = d.colon;
+      note(
+        [
+          d.vendor,
+          d.multicast ? "Multicast" : "Unicast",
+          d.local ? "Locally administered" : "Universally administered",
+        ].join(" · "),
+      );
+      raw = `Colon    ${d.colon}
+Hyphen   ${d.hyphen}
+Cisco    ${d.dot}
+Bare     ${d.bare}
+OUI      ${d.oui}
+EUI-64   ${d.eui64}
+IPv6     ${d.link_local}`;
+    }
+    if (id === "key-inspect") {
+      note([d.format, d.algorithm, d.curve || d.bits + " bits"].join(" · "));
+      if ("match" in d)
+        note(d.match ? "Public keys match" : "Public keys do not match");
+      raw = [
+        "SPKI · " + d.fingerprint,
+        d.other_fingerprint && "Certificate / CSR · " + d.other_fingerprint,
+        d.public_pem,
+        d.authorized_keys,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+    if (id === "protobuf") {
+      note(d.bytes + " bytes · " + d.fields.length + " top-level fields");
+      raw = JSON.stringify(d.fields, null, 2);
+    }
+    if (id === "timezones") {
+      const diff = d.diff;
+      if (diff) {
+        note(
+          `${diff.days} days · ${diff.weeks} weeks + ${diff.remainder_days} days · ${diff.business_days} business days`,
+        );
+        note(
+          `${diff.hours} hours · ${diff.minutes} minutes · ${diff.seconds} seconds`,
+        );
+      }
+      const list = document.createElement("dl");
+      list.className = "certificate";
+      for (const z of d.zones) {
+        const title = document.createElement("dt"),
+          value = document.createElement("dd");
+        title.textContent = z.zone.replaceAll("_", " ");
+        value.textContent = [
+          z.local,
+          "UTC" + z.offset,
+          z.day_delta === 1
+            ? "Next day"
+            : z.day_delta === -1
+              ? "Previous day"
+              : "",
+          z.business_hours ? "Business hours" : "",
+          z.fallback ? "Fixed offset" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        value.title = z.rfc3339;
+        list.append(title, value);
+      }
+      detail.append(list);
+      raw = JSON.stringify(d, null, 2);
+      pre.hidden = true;
+    }
+    if (id === "chmod" && d.bits) {
       for (const box of boxes) box.checked = d.bits[box.dataset.bit];
       raw =
         `${d.octal}   ${d.symbolic}\n${d.command}` +
@@ -224,15 +331,30 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       detail.innerHTML = `<b>${d.matches.length} matches${d.truncated ? " · first 500 only" : ""}</b><div class="scroll"><table><thead><tr><th>Group</th><th>Bytes</th><th>Value</th></tr></thead><tbody>${d.matches.map((m) => m.groups.map((g) => `<tr><td>${g.number ? "$" + g.number + " " + esc(g.name) : "Match"}</td><td>${g.start < 0 ? "—" : g.start + "–" + g.end}</td><td>${esc(g.value)}</td></tr>`).join("")).join("")}</tbody></table></div><b>Replacement preview</b>`;
       raw = d.preview;
     }
-    if (d.go) {
+    if (id === "json-types" || d.go) {
+      const options =
+        id === "json-types"
+          ? languages
+          : {
+              go: "Go",
+              python: "Python",
+              javascript: "JavaScript",
+              powershell: "PowerShell",
+            };
+      const keys = Object.keys(options).filter((k) => k in d);
       detail.className = "row";
       function choose(i) {
         language = i;
-        chips(detail, ["Go", "Python", "JavaScript", "PowerShell"], i, choose);
-        raw = d[["go", "python", "javascript", "powershell"][i]];
+        chips(
+          detail,
+          keys.map((k) => options[k]),
+          i,
+          choose,
+        );
+        raw = d[keys[i]];
         pre.textContent = raw;
       }
-      choose(language);
+      choose(language < keys.length ? language : 0);
     }
     pre.textContent = raw;
     result.querySelector("button").onclick = async () => {
@@ -244,7 +366,7 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       }
     };
   }
-  async function run(fromGrid = false) {
+  async function run(fromGrid = false, generate = false) {
     clearTimeout(timer);
     const seq = ++revision;
     const q = Object.fromEntries(new FormData(form));
@@ -253,6 +375,7 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
         .filter((b) => b.checked)
         .map((b) => b.value)
         .join("");
+    if (generate) q.mode = "generate";
     if (fromGrid)
       q.bits = Object.fromEntries(boxes.map((b) => [b.dataset.bit, b.checked]));
     if (form.base) q.base = Number(q.base);

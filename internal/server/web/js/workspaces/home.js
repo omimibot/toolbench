@@ -105,6 +105,8 @@ export async function mount(el, ctx) {
 }
 
 function detect(s) {
+  if (/^-----BEGIN (?:RSA |EC )?(?:PRIVATE|PUBLIC) KEY-----/.test(s))
+    return ["analyze", "key-inspect", "PEM Key Inspector"];
   if (/^docker +run +/.test(s))
     return ["studio", "docker-compose", "Docker Run to Compose"];
   if (/^curl +/.test(s)) return ["studio", "curl", "cURL to Code"];

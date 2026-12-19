@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added JSON type generation for Go, TypeScript, Rust and Python, plus a ten-zone world clock and date differences in Studio.
+- Added schema-less Protobuf wire decoding and in-memory PEM key inspection with certificate and CSR matching in Analyze. Smart Paste recognizes private and public PEM keys.
+- Added MAC address analysis, offline vendor hints, modified EUI-64 conversion and random local unicast address generation in System.
+
 - Added paged hex inspection, byte search and binary comparisons in Analyze.
 - Added offline self-signed certificates and CSRs with direct X.509 decoding.
 - Added Morse, NATO, Braille, Base58, ASCII85, Vigenère and gzip to Classic Encodings. Recipe now supports Morse, NATO, Base58, ASCII85 and gzip.

@@ -60,6 +60,14 @@ The Material Design 3 interface uses a navigation rail, tonal surfaces, pill ind
 
 Select the star in a workspace header to add or remove the current tool from **Home → Favorites**. Home also shows the six most recently opened tools. Both lists store only registered IDs in browser local storage. Inputs, filenames, JWTs and secrets stay out of these lists.
 
+## Offline code, time and inspection tools
+
+- **Studio → JSON to Types** accepts a JSON sample, an optional root name (default `Root`) and a language. Select **All languages** to switch between Go structs, TypeScript interfaces, Rust structs with Serde derives and Python 3.10+ dataclasses. Object arrays combine fields across samples. Missing or null fields become optional, mixed numbers widen to floating point and empty arrays use a generic element type. Review inferred names and types against your schema.
+- **Studio → World Clock & Date Diff** converts `now`, an ISO 8601 date or timestamp, or Unix time across ten zones. Zone-free dates use UTC. Integers longer than ten digits use milliseconds. Embedded timezone rules cover machines without zone files. A fixed offset is flagged if rules cannot load. Business hours are weekdays from 09:00 until 18:00 local time. A second timestamp shows absolute elapsed time. Whole days are 24 hours each. Business days count complete days starting on UTC weekdays, without adjusting for holidays.
+- **Analyze → Protobuf Wire Decoder** reads hex or Base64 without a schema. It shows possible interpretations of wire types 0, 1, 2 and 5. Nested messages are guesses. Previews cover up to 64 bytes. Limits are 1 MiB decoded, 16 levels and 1,000 fields. Decimal strings preserve 64-bit integers in the browser.
+- **Analyze → PEM Key Inspector & Cert Matcher** accepts unencrypted RSA, ECDSA and Ed25519 keys. Smart Paste recognizes key headers. Copy the derived public PEM, OpenSSH line or SHA-256 fingerprint of the DER SubjectPublicKeyInfo. Add a certificate or signed CSR to compare public keys. A match does not establish certificate trust. The server handles keys in memory and never saves them to disk.
+- **System → MAC Address, EUI-64 & OUI** accepts colon, hyphen, Cisco dotted and bare hex forms. Inspect address flags, modified EUI-64 and the derived IPv6 link-local address, or generate a random locally administered unicast address. The offline vendor list covers selected prefixes. Locally assigned prefixes are only hints.
+
 ## Network inspectors
 
 **System → DNS Inspector** queries the system resolver for A, AAAA, CNAME, MX, TXT and NS records within six seconds. The CNAME result is the canonical name returned by the resolver. Each record type can report its own error.

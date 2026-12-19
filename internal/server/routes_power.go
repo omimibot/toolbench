@@ -8,6 +8,11 @@ import (
 )
 
 func registerPower(mux *http.ServeMux) {
+	postTool(mux, "dev/json-types", tools.JSONTypes)
+	postToolLimit(mux, "analyze/protobuf", 8<<20, tools.Protobuf)
+	postTool(mux, "system/mac", tools.MACAddress)
+	postTool(mux, "dev/timezones", tools.Timezones)
+	postTool(mux, "security/key-inspect", tools.KeyInspect)
 	// Allow two 64 MiB uploads with Base64 overhead.
 	postToolLimit(mux, "analyze/hex", 180<<20, tools.HexView)
 	postTool(mux, "convert/xml", tools.XML)

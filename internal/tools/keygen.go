@@ -19,6 +19,7 @@ import (
 	"errors"
 	"hash"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -66,11 +67,19 @@ func sshPublic(pub crypto.PublicKey) (string, []byte) {
 		name = "ssh-ed25519"
 		fields = [][]byte{k}
 	case *ecdsa.PublicKey:
-		name = "ecdsa-sha2-nistp256"
-		fields = [][]byte{[]byte("nistp256"), elliptic.Marshal(k.Curve, k.X, k.Y)}
+		curve := "nistp" + strconv.Itoa(k.Params().BitSize)
+		name = "ecdsa-sha2-" + curve
+		fields = [][]byte{[]byte(curve), elliptic.Marshal(k.Curve, k.X, k.Y)}
 	case *rsa.PublicKey:
 		name = "ssh-rsa"
-		fields = [][]byte{big.NewInt(int64(k.E)).Bytes(), append([]byte{0}, k.N.Bytes()...)} // 2048-bit modulus needs a positive mpint sign byte.
+		mpint := func(n *big.Int) []byte {
+			b := n.Bytes()
+			if n.BitLen()%8 == 0 {
+				return append([]byte{0}, b...)
+			}
+			return b
+		}
+		fields = [][]byte{mpint(big.NewInt(int64(k.E))), mpint(k.N)}
 	}
 	var wire []byte
 	for _, f := range append([][]byte{[]byte(name)}, fields...) {
