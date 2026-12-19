@@ -86,11 +86,14 @@ func (b *Budget) Reserve(data []byte, o Options) error {
 	if e != nil {
 		return e
 	}
+	return b.reserve(len(data), c, o)
+}
+func (b *Budget) reserve(size int, c image.Config, o Options) error {
 	w, h, e := o.Size(c)
 	if e != nil {
 		return e
 	}
-	cost := Budget(len(data) + 8*(c.Width*c.Height+w*h))
+	cost := Budget(size + 8*(c.Width*c.Height+w*h))
 	if cost > 512<<20-*b {
 		return errors.New("aggregate image budget exceeded")
 	}
@@ -159,6 +162,8 @@ func sample(m *image.NRGBA, x, y float64) color.NRGBA {
 	x, y = max(0, x), max(0, y)
 	i, j := int(x), int(y)
 	dx, dy := x-float64(i), y-float64(j)
+	i += m.Rect.Min.X
+	j += m.Rect.Min.Y
 	var a, r, g, b float64
 	for k, t := range [4]float64{(1 - dx) * (1 - dy), dx * (1 - dy), (1 - dx) * dy, dx * dy} {
 		p := m.NRGBAAt(min(i+k%2, m.Rect.Max.X-1), min(j+k/2, m.Rect.Max.Y-1))
@@ -175,6 +180,9 @@ func sample(m *image.NRGBA, x, y float64) color.NRGBA {
 }
 
 func Encode(m *image.NRGBA, f string, q int) ([]byte, error) {
+	if m == nil || !valid(m.Rect.Dx(), m.Rect.Dy()) {
+		return nil, errors.New("invalid image dimensions")
+	}
 	if q < 1 || q > 100 {
 		return nil, errors.New("quality must be 1–100")
 	}

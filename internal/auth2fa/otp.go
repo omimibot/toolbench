@@ -101,6 +101,9 @@ func decode64(s string) ([]byte, error) {
 
 // Code uses the current stored counter for HOTP. Callers own counter persistence.
 func (a Account) Code(unix int64) string {
+	if a.Kind != "hotp" && a.Period <= 0 || a.Kind != "steam" && (a.Digits < 1 || a.Digits > 10) {
+		return ""
+	}
 	counter := a.Counter
 	if a.Kind != "hotp" {
 		counter = uint64(unix) / uint64(a.Period)

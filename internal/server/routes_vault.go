@@ -74,6 +74,10 @@ func registerVault(mux *http.ServeMux, v *vault.Manager) {
 					return
 				}
 			}
+			if len(r.Header.Values("X-Vault-Session")) > 1 {
+				fail(w, 400, "ambiguous vault session")
+				return
+			}
 			token := r.Header.Get("X-Vault-Session")
 			out := map[string]any{}
 			var err error
@@ -140,7 +144,7 @@ func registerVault(mux *http.ServeMux, v *vault.Manager) {
 				if err == vault.ErrSession {
 					status = 401
 				}
-				fail(w, status, err.Error())
+				requestError(w, status, err)
 				return
 			}
 			reply(w, 200, out)

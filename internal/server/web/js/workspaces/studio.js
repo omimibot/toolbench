@@ -1,10 +1,21 @@
 import { icon, fmt, snack } from "../core.js";
-export function read(file) {
+export function read(file, signal, text = false) {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(",")[1]);
+    const abort = () => reader.abort();
+    reader.onabort = () => reject(signal.reason);
+    reader.onloadend = () => signal.removeEventListener("abort", abort);
+    signal.addEventListener("abort", abort, { once: true });
+    reader.onload = () =>
+      resolve(
+        text
+          ? reader.result
+          : reader.result.slice(reader.result.indexOf(",") + 1),
+      );
     reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
+    if (text) reader.readAsText(file);
+    else reader.readAsDataURL(file);
   });
 }
 const select = (name, label, items) =>
@@ -17,7 +28,7 @@ const number = (name, label, min, max, value = "") =>
 const check = (name, label, on = false) =>
   `<label class="row"><input name="${name}" type="checkbox" ${on ? "checked" : ""}>${label}</label>`;
 const range = (name, label, min, max) =>
-  `<label>${label}<output></output><input type="range" name="${name}" min="${min}" max="${max}" value="100"></label>`;
+  `<label>${label}<span aria-hidden="true"></span><input type="range" name="${name}" min="${min}" max="${max}" value="100"></label>`;
 function download(href, name) {
   const link = document.createElement("a");
   link.href = href;
@@ -204,7 +215,7 @@ export function mount(root, { tool, api, signal }) {
         items.push({ file, img });
       }
     } catch (e) {
-      snack(e.message);
+      if (!signal.aborted) snack(e.message);
     } finally {
       busy = false;
       render();
@@ -250,7 +261,7 @@ export function mount(root, { tool, api, signal }) {
         doc.body.append(doc.createElement("canvas"));
         paint();
       } catch (e) {
-        snack(e.message);
+        if (!signal.aborted) snack(e.message);
       }
     };
   }
@@ -269,7 +280,7 @@ export function mount(root, { tool, api, signal }) {
           data[el.name] = Number(el.value);
       }
       if (gif) {
-        data.frames = await Promise.all(items.map((i) => read(i.file)));
+        data.frames = await Promise.all(items.map((i) => read(i.file, signal)));
         const r = await api("convert/gif", data);
         download(r.data_url, "animation.gif");
         status.textContent = "GIF ready · " + items.length + " frames";
@@ -279,13 +290,13 @@ export function mount(root, { tool, api, signal }) {
         preview.className = "gif-preview";
         result.append(preview);
       } else if (batchMode) {
-        data.images = await Promise.all(items.map((i) => read(i.file)));
+        data.images = await Promise.all(items.map((i) => read(i.file, signal)));
         const url = URL.createObjectURL(await api("convert/pdf", data));
         download(url, "studio.pdf");
         setTimeout(() => URL.revokeObjectURL(url), 60000);
         status.textContent = "PDF ready";
       } else {
-        data.image = await read(items[0].file);
+        data.image = await read(items[0].file, signal);
         if (pin) {
           delete data.zoom;
           await api("pin/native", data);

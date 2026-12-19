@@ -45,6 +45,9 @@ func hsl(r, g, b float64) string {
 
 // Palette ranks 4-bit RGB bins by opacity-weighted pixel count.
 func Palette(m *image.NRGBA) (PaletteResult, error) {
+	if m == nil || !valid(m.Rect.Dx(), m.Rect.Dy()) {
+		return PaletteResult{}, errors.New("invalid image dimensions")
+	}
 	type bin struct{ weight, r, g, b int64 }
 	bins := make([]bin, 4096)
 	var total int64
@@ -89,6 +92,9 @@ const iconLinks = `<link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
 const manifest = `{"name":"Site","short_name":"Site","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}],"display":"standalone","start_url":"/"}`
 
 func Favicon(m *image.NRGBA) ([]byte, error) {
+	if m == nil || !valid(m.Rect.Dx(), m.Rect.Dy()) {
+		return nil, errors.New("invalid image dimensions")
+	}
 	var buf, ico bytes.Buffer
 	z := zip.NewWriter(&buf)
 	add := func(name string, data []byte) error {

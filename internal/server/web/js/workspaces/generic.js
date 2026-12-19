@@ -1,3 +1,4 @@
+import { read } from "./studio.js";
 import { explorers } from "./explorers.js";
 import { utilities } from "./utilities.js";
 import { suite } from "./suite.js";
@@ -447,12 +448,12 @@ function output(el, data) {
   };
 }
 export function mount(el, ctx) {
-  const { api, tool, workspace } = ctx;
+  const { api, tool, workspace, signal } = ctx;
   if (explorers(el, ctx)) return;
   if (utilities(el, ctx)) return;
   if (suite(el, ctx)) return;
   const $ = (s) => el.querySelector(s);
-  if (tool.id === "rename") return rename(el, api);
+  if (tool.id === "rename") return rename(el, api, signal);
   const [path, fields, action] = forms[tool.id];
   el.innerHTML = `<div class="grid"><article><form class="stack"><h2>${icon(workspace.icon)}${tool.label}</h2>${fields}<div><button class="primary" type="submit">${icon("play")}${action}</button></div></form></article><article class="stack" id="result"><h2>Result</h2><p>Run the tool to see results here.</p></article></div>`;
   const form = $("form"),
@@ -536,16 +537,12 @@ export function mount(el, ctx) {
             "Upload limit is 4 MB. Use a local path for larger files.",
           );
         if (!pdf) q.input = "";
-        q.data = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(",")[1]);
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(f);
-        });
+        q.data = await read(f, signal);
       }
       output(result, await api(path, q));
       if (tool.id === "ascii") result.querySelector("pre").className = "banner";
     } catch (err) {
+      if (signal.aborted) return;
       result.innerHTML = '<div class="error"></div>';
       result.firstChild.textContent = err.message;
     } finally {

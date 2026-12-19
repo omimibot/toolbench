@@ -58,3 +58,8 @@ func TestLifecycle(t *testing.T) {
 		}
 	}
 }
+func TestNilDIB(t *testing.T) {
+	if DIB(nil) != nil {
+		t.Fatal("nil image")
+	}
+}

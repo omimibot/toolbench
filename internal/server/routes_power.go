@@ -17,7 +17,7 @@ func registerPower(mux *http.ServeMux) {
 		}
 		d, e := tools.HTTPClient(r.Context(), q)
 		if e != nil {
-			fail(w, 400, e.Error())
+			requestError(w, 400, e)
 			return
 		}
 		reply(w, 200, d)
@@ -69,7 +69,7 @@ func registerPower(mux *http.ServeMux) {
 		}
 		s, e := convert.Data(q.From, q.To, q.Input)
 		if e != nil {
-			fail(w, 400, e.Error())
+			requestError(w, 400, e)
 			return
 		}
 		reply(w, 200, tools.M{"output": s})
@@ -87,7 +87,7 @@ func registerPower(mux *http.ServeMux) {
 			}
 			result, e := renamer.Run(action, q)
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			reply(w, 200, result)
@@ -107,7 +107,7 @@ func postToolLimit[T any](mux *http.ServeMux, path string, limit int64, run func
 		}
 		out, err := run(q)
 		if err != nil {
-			fail(w, 400, err.Error())
+			requestError(w, 400, err)
 			return
 		}
 		reply(w, 200, out)

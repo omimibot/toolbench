@@ -17,7 +17,7 @@ export function mount(el, { api, updated, signal }) {
     latest = null;
 
   el.innerHTML = `<div id="mem-stats" class="stats"></div>
-<article class="stack mem-chart-card"><div class="between"><h2>${icon("Memory")}Live memory pressure</h2><div class="row"><button class="chip active" id="mem-live">Live 3s</button><button class="outline compact-btn" id="mem-preview">Preview dry run</button><button class="primary compact-btn" id="mem-clean-now">${icon("clean")}Clean now</button></div></div><div id="mem-chart"></div></article>
+<article class="stack mem-chart-card"><div class="between"><h2>${icon("Memory")}Live memory pressure</h2><div class="row"><button class="chip active" id="mem-live" aria-pressed="true">Live 3s</button><button class="outline compact-btn" id="mem-preview">Preview dry run</button><button class="primary compact-btn" id="mem-clean-now">${icon("clean")}Clean now</button></div></div><div id="mem-chart"></div></article>
 <div class="grid">
   <article><form class="stack" id="mem-form">
     <h2>${icon("shield")}Auto-clean policy</h2>
@@ -204,11 +204,16 @@ export function mount(el, { api, updated, signal }) {
     );
   }
 
+  let polling = false;
   async function refresh(forceForm = false) {
+    if (polling) return;
+    polling = true;
     try {
       paint(await api("memory/status"), forceForm);
     } catch (err) {
       if (!signal.aborted) snack(err.message);
+    } finally {
+      polling = false;
     }
   }
 
@@ -273,13 +278,14 @@ export function mount(el, { api, updated, signal }) {
   };
   $("#mem-live").onclick = (e) => {
     live = !live;
+    e.currentTarget.setAttribute("aria-pressed", String(live));
     e.currentTarget.classList.toggle("active", live);
     e.currentTarget.textContent = live ? "Live 3s" : "Paused";
   };
 
   refresh(true);
   const timer = setInterval(() => {
-    if (live) refresh();
+    if (live && !document.hidden) refresh();
   }, 3000);
   return {
     dispose() {

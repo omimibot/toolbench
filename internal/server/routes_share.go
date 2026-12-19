@@ -14,7 +14,7 @@ func registerShare(mux *http.ServeMux, m *lanshare.Manager) {
 	mux.HandleFunc("GET /api/share/status", func(w http.ResponseWriter, r *http.Request) {
 		st := m.Status()
 		var qr string
-		if st.Active {
+		if st.Active && len(st.URLs) > 0 {
 			code, e := qrcode.Encode([]byte(st.URLs[0]))
 			if e == nil {
 				png, _ := code.PNG(6)
@@ -37,12 +37,16 @@ func registerShare(mux *http.ServeMux, m *lanshare.Manager) {
 				}
 				e = m.Start(c)
 			case "stage":
+				if r.ContentLength > 1<<30 {
+					fail(w, 413, "staged file exceeds 1 GiB")
+					return
+				}
 				var name string
 				name, e = url.QueryUnescape(r.Header.Get("X-File-Name"))
 				if e == nil {
 					// Large local copies can exceed the UI server's normal read timeout.
-					http.NewResponseController(w).SetReadDeadline(time.Time{})
-					e = m.Stage(name, r.Body)
+					http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
+					e = m.Stage(name, http.MaxBytesReader(w, r.Body, 1<<30))
 				}
 			case "rotate-pin":
 				e = m.Rotate()
@@ -50,7 +54,7 @@ func registerShare(mux *http.ServeMux, m *lanshare.Manager) {
 				m.Stop()
 			}
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			reply(w, 200, true)

@@ -18,8 +18,22 @@ export async function api(path, data, signal, session) {
     )
   )
     return response.blob();
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw Object.assign(
+      Error(`Unexpected server response (HTTP ${response.status})`),
+      {
+        status: response.status,
+      },
+    );
+  }
   if (!response.ok)
-    throw Object.assign(Error(result.error), { status: response.status });
+    throw Object.assign(
+      Error(result?.error || `Request failed (HTTP ${response.status})`),
+      { status: response.status },
+    );
   return result;
 }

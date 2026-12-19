@@ -215,3 +215,70 @@ func TestAssetRoutesAndModuleGraph(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryContract(t *testing.T) {
+	h := middleware(host, "key", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/panic":
+			w.Header().Set("Content-Disposition", "attachment")
+			panic("private detail")
+		case "/api/encode":
+			reply(w, 200, make(chan int))
+		case "/api/partial":
+			w.Write([]byte("start"))
+			panic("private detail")
+		default:
+			reply(w, 200, true)
+		}
+	}))
+	for _, p := range []string{"panic", "encode"} {
+		w := request(h, "GET", "/api/"+p, host, "", "key", "")
+		if w.Code != 500 || strings.TrimSpace(w.Body.String()) != `{"error":"internal server error"}` || w.Header().Get("Content-Disposition") != "" {
+			t.Fatal(w)
+		}
+	}
+	r := httptest.NewRequest("GET", "http://"+host+"/api/test", nil)
+	r.Header["X-Toolbench-Token"] = []string{"key", "extra"}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	defer func() {
+		if recover() != http.ErrAbortHandler {
+			t.Error("partial response not aborted")
+		}
+	}()
+	request(h, "GET", "/api/partial", host, "", "key", "")
+}
+func TestRequestBoundaries(t *testing.T) {
+	h := New(host)
+	key := session(t, h)
+	w := request(h, "POST", "/api/analyze/hex", host, "", key, `{"path":"private-missing-filename"}`)
+	if w.Code != 400 || strings.Contains(w.Body.String(), "private-missing") {
+		t.Fatal(w.Body)
+	}
+	v := httptest.NewRequest("GET", "http://"+host+"/api/vault/status", nil)
+	v.Header.Set("X-Toolbench-Token", key)
+	v.Header.Add("X-Vault-Session", "a")
+	v.Header.Add("X-Vault-Session", "b")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, v)
+	if w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+	r := httptest.NewRequest("POST", "http://"+host+"/api/share/stage", nil)
+	r.ContentLength = 1<<30 + 1
+	r.Header.Set("X-Toolbench-Token", key)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 413 {
+		t.Fatal(w.Code)
+	}
+	for _, body := range []string{"null", "{}{}", "{}  ", "{\"unknown\":true}"} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		if decodeStrict(httptest.NewRecorder(), r, 3, &struct{}{}) {
+			t.Fatal(body)
+		}
+	}
+}

@@ -116,11 +116,21 @@ func (e Envelope) decrypt(password string, floor int) ([]byte, payload, error) {
 
 func read(path string) (Envelope, error) {
 	var e Envelope
+	st, err := os.Lstat(path)
+	if err != nil {
+		return e, err
+	}
+	if !st.Mode().IsRegular() {
+		return e, invalid
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return e, err
 	}
 	defer f.Close()
+	if current, err := f.Stat(); err != nil || !os.SameFile(st, current) {
+		return e, invalid
+	}
 	b, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil || len(b) > maxSize || json.Unmarshal(b, &e) != nil || e.Version != 1 {
 		return e, invalid

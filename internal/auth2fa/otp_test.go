@@ -86,3 +86,8 @@ func FuzzPreview(f *testing.F) {
 		}
 	})
 }
+func TestInvalidCode(t *testing.T) {
+	if (Account{}).Code(0) != "" || (Account{Kind: "hotp", Digits: 11}).Code(0) != "" {
+		t.Fatal("invalid account")
+	}
+}

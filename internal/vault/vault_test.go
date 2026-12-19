@@ -232,3 +232,13 @@ func TestCompetingWriters(t *testing.T) {
 		t.Fatal("stale HOTP write")
 	}
 }
+
+func TestRejectLinkedVault(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "vault")
+	if err := os.Symlink(p+".missing", p); err != nil {
+		t.Skip(err)
+	}
+	if _, err := New(p); err == nil {
+		t.Fatal("linked vault accepted")
+	}
+}

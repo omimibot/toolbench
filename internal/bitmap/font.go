@@ -109,5 +109,5 @@ func Valid(s string) bool {
 	return true
 }
 func Pixel(s string, x, y int) bool {
-	return x%6 < 5 && glyphs[s[x/6]-32][x%6]&(1<<y) != 0
+	return x >= 0 && y >= 0 && y < 7 && x/6 < len(s) && s[x/6] >= 32 && s[x/6] <= 126 && x%6 < 5 && glyphs[s[x/6]-32][x%6]&(1<<y) != 0
 }

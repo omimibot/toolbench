@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -88,7 +89,7 @@ func CSVExplore(q CSVRequest) (M, error) {
 		}
 		total++
 		for i, s := range row {
-			if (scope < 0 || scope == i) && strings.Contains(strings.ToLower(s), needle) {
+			if (scope < 0 || scope == i) && (needle == "" || strings.Contains(strings.ToLower(s), needle)) {
 				rows = append(rows, row)
 				break
 			}
@@ -146,7 +147,7 @@ func CSVExplore(q CSVRequest) (M, error) {
 		}
 		stats = append(stats, st)
 	}
-	out := M{"columns": h, "rows": rows[:min(len(rows), 200)], "stats": stats, "total": total, "matched": len(rows), "delimiter": string(delim), "truncated": r.InputOffset() < int64(len(input))}
+	out := M{"columns": h, "rows": slices.Clone(rows[:min(len(rows), 200)]), "stats": stats, "total": total, "matched": len(rows), "delimiter": string(delim), "truncated": r.InputOffset() < int64(len(input))}
 	var b strings.Builder
 	switch q.Export {
 	case "":

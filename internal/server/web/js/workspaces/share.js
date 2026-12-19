@@ -183,6 +183,8 @@ export function mount(root, { api, signal }) {
       $("#start").disabled = true;
       try {
         for (const f of files) {
+          if (f.size > 1024 ** 3)
+            throw Error("For files over 1 GiB, add an absolute path.");
           const r = await fetch("/api/share/stage", {
             method: "POST",
             headers: {

@@ -146,10 +146,11 @@ function route() {
   return { workspace, tool };
 }
 
-let dispose, pending;
+let dispose, pending, expiry;
 function jump(id, tool, value) {
   pending = { id, tool, value };
-  setTimeout(() => {
+  clearTimeout(expiry);
+  expiry = setTimeout(() => {
     pending = undefined;
   }, 30000);
   navigate(id, tool);
@@ -183,7 +184,7 @@ function render() {
         : workspace.label;
   document.title = title + " · toolbench";
   $("main").innerHTML =
-    `<div class="wrap"><div class="between title"><h1>${title}</h1>${view !== share && view !== studio && view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
+    `<div class="wrap"><div class="between title"><h1 tabindex="-1">${title}</h1>${view !== share && view !== studio && view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
   shortcuts(workspace, tool);
   if ($("#refresh")) $("#refresh").onclick = render;
   if (workspace.id === "studio") {
@@ -211,6 +212,7 @@ function render() {
     );
   const container = $("#view");
   window.scrollTo(0, 0);
+  $("main h1").focus({ preventScroll: true });
   dispose = () => controller.abort();
   if (!tool && view !== vault) {
     container.innerHTML = `<article class="coming"><span class="badge">${icon(workspace.icon)}</span><h2>${workspace.label} is coming soon</h2><button class="tonal">Back to Home</button></article>`;
@@ -221,6 +223,7 @@ function render() {
     pending?.id === workspace.id && pending.tool === tool?.id
       ? pending.value
       : "";
+  clearTimeout(expiry);
   pending = undefined;
   const ctx = {
     jump,

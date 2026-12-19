@@ -21,3 +21,8 @@ func TestFont(t *testing.T) {
 		}
 	}
 }
+func TestInvalidPixel(t *testing.T) {
+	if Pixel("", 0, 0) || Pixel("a", -1, 0) || Pixel("a", 0, -1) || Pixel("é", 0, 0) {
+		t.Fatal("invalid coordinate")
+	}
+}

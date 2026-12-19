@@ -1,5 +1,5 @@
 import { field, select, esc, table, snack } from "../core.js";
-export function rename(el, api) {
+export function rename(el, api, signal) {
   const check = (key, label) =>
     `<label class="row"><input type="checkbox" name="${key}">${label}</label>`;
   el.innerHTML = `<div class="stack"><article><form class="stack"><h2>PowerRename</h2>${field("path", "Directory", "Absolute path")}<div class="grid">${field("find", "Find", "Text or regular expression")}${field("replace", "Replace", "Replacement or $1")}${field("template", "Optional template", "{name}-{n:03}{ext}")}${select("case", "Case", "none lower upper title")}</div>
@@ -26,6 +26,12 @@ export function rename(el, api) {
     $("#history").innerHTML = d.available
       ? `<details><summary>${esc(d.root)}</summary>${rows(d)}</details>`
       : "No batch to undo";
+  }
+  function refreshHistory() {
+    if (signal.aborted) return;
+    history().catch((e) => {
+      if (!signal.aborted) snack(e.message);
+    });
   }
   function reset() {
     apply.disabled = true;
@@ -60,7 +66,7 @@ export function rename(el, api) {
       diff.textContent = e.message;
     } finally {
       form.inert = false;
-      history().catch((e) => snack(e.message));
+      refreshHistory();
     }
   }
   form.onsubmit = (e) => {
@@ -71,5 +77,5 @@ export function rename(el, api) {
   };
   apply.onclick = () => run("apply", { preview });
   undo.onclick = () => run("undo", {});
-  history().catch((e) => snack(e.message));
+  refreshHistory();
 }

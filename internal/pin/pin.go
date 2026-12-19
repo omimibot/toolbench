@@ -4,6 +4,7 @@ package pin
 import (
 	"errors"
 	"image"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +33,15 @@ func Window(path string, opacity int, title string) error {
 	if e != nil || !f.Mode().IsRegular() || f.Size() > convert.MaxBytes {
 		return invalid
 	}
-	data, e := os.ReadFile(path)
+	src, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	defer src.Close()
+	if st, e := src.Stat(); e != nil || !os.SameFile(st, f) {
+		return invalid
+	}
+	data, e := io.ReadAll(io.LimitReader(src, convert.MaxBytes+1))
 	if e != nil {
 		return e
 	}
@@ -86,6 +95,9 @@ func stage(m *image.NRGBA, build func(string) *exec.Cmd) error {
 
 // DIB returns top-down BGRX composited over white.
 func DIB(m *image.NRGBA) []byte {
+	if m == nil || m.Rect.Empty() {
+		return nil
+	}
 	b := make([]byte, 0, m.Rect.Dx()*m.Rect.Dy()*4)
 	for y := m.Rect.Min.Y; y < m.Rect.Max.Y; y++ {
 		for x := m.Rect.Min.X; x < m.Rect.Max.X; x++ {

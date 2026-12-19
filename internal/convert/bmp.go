@@ -85,6 +85,9 @@ func readBMP(r io.Reader) (image.Image, error) {
 }
 
 func EncodeBMP(m *image.NRGBA, bits int) ([]byte, error) {
+	if m == nil {
+		return nil, invalidBMP
+	}
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	if !valid(w, h) || bits != 24 && bits != 32 {
 		return nil, invalidBMP

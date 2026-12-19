@@ -10,9 +10,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/omimibot/toolbench/internal/lanshare"
@@ -67,7 +67,7 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 			return
 		}
 		if _, err := mgr.UpdatePolicy(p); err != nil {
-			fail(w, 400, err.Error())
+			requestError(w, 400, err)
 			return
 		}
 		reply(w, 200, mgr.Status())
@@ -86,7 +86,7 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 			return
 		}
 		if err := memory.ValidateCleanRequest(req); err != nil {
-			fail(w, 400, err.Error())
+			requestError(w, 400, err)
 			return
 		}
 		res := mgr.Clean(r.Context(), "manual", req)
@@ -123,27 +123,24 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 				fail(w, 429, "busy")
 				return
 			}
-			var q *tools.Request
-			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6<<20))
-			dec.DisallowUnknownFields()
-			if dec.Decode(&q) != nil || q == nil || dec.Decode(new(any)) != io.EOF {
-				fail(w, 400, "invalid or oversized JSON request")
+			var q tools.Request
+			if !decodeStrict(w, r, 6<<20, &q) {
 				return
 			}
 			var m tools.M
 			var e error
 			switch path {
 			case "system/dns":
-				m, e = tools.DNS(r.Context(), *q)
+				m, e = tools.DNS(r.Context(), q)
 			case "security/tls-inspect":
-				m, e = tools.TLSInspect(r.Context(), *q)
+				m, e = tools.TLSInspect(r.Context(), q)
 			case "probe":
-				m, e = tools.ProbeContext(r.Context(), *q)
+				m, e = tools.ProbeContext(r.Context(), q)
 			default:
-				m, e = f(*q)
+				m, e = f(q)
 			}
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			reply(w, 200, m)
@@ -152,20 +149,11 @@ func withShare(host string, mgr *memory.Manager, v *vault.Manager, jobs *media.M
 	return middleware(host, token, mux)
 }
 
-func decodeStrict(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) bool {
-	body, err := io.ReadAll(io.LimitReader(http.MaxBytesReader(w, r.Body, maxBytes), maxBytes+1))
-	if err != nil || int64(len(body)) > maxBytes {
-		fail(w, 400, "invalid or oversized JSON request")
-		return false
-	}
-	trimmed := strings.TrimSpace(string(body))
-	if trimmed == "" || trimmed == "null" {
-		fail(w, 400, "invalid or oversized JSON request")
-		return false
-	}
-	dec := json.NewDecoder(strings.NewReader(trimmed))
+func decodeStrict[T any](w http.ResponseWriter, r *http.Request, maxBytes int64, dst *T) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	dec.DisallowUnknownFields()
-	if dec.Decode(dst) != nil || dec.Decode(new(any)) != io.EOF {
+	// Decode through a pointer to detect null while retaining defaults.
+	if dec.Decode(&dst) != nil || dst == nil || dec.Decode(new(struct{})) != io.EOF {
 		fail(w, 400, "invalid or oversized JSON request")
 		return false
 	}
@@ -173,9 +161,31 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, maxBytes int64, dst an
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		status = 500
+		data = []byte(`{"error":"internal server error"}`)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	w.Write(append(data, '\n'))
+}
+
+func requestError(w http.ResponseWriter, status int, err error) {
+	var large *http.MaxBytesError
+	var pathErr *os.PathError
+	var linkErr *os.LinkError
+	var urlErr *url.Error
+	switch {
+	case errors.As(err, &large):
+		fail(w, 413, "request body too large")
+	case errors.As(err, &pathErr), errors.As(err, &linkErr):
+		fail(w, status, "file operation failed")
+	case errors.As(err, &urlErr):
+		fail(w, status, "invalid or unavailable URL")
+	default:
+		fail(w, status, err.Error())
+	}
 }
 
 func fail(w http.ResponseWriter, status int, msg string) { reply(w, status, tools.M{"error": msg}) }
@@ -197,6 +207,11 @@ func ServeWithMemory(ctx context.Context, addr string, mgr *memory.Manager, read
 }
 
 func ServeWithServices(ctx context.Context, addr string, mgr *memory.Manager, v *vault.Manager, ready func(string)) error {
+	if v == nil {
+		return errors.New("vault unavailable")
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	defer v.Close()
 	h, _, e := net.SplitHostPort(addr)
 	if e != nil || h != "127.0.0.1" {
@@ -218,7 +233,9 @@ func ServeWithServices(ctx context.Context, addr string, mgr *memory.Manager, v 
 	s := http.Server{Handler: withShare(host, mgr, v, jobs, share), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(l) }()
-	ready("http://" + host)
+	if ready != nil {
+		ready("http://" + host)
+	}
 	select {
 	case e := <-done:
 		if errors.Is(e, http.ErrServerClosed) {
@@ -228,6 +245,10 @@ func ServeWithServices(ctx context.Context, addr string, mgr *memory.Manager, v 
 	case <-ctx.Done():
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return s.Shutdown(c)
+		if err := s.Shutdown(c); err != nil {
+			s.Close()
+			return err
+		}
+		return nil
 	}
 }

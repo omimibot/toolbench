@@ -25,6 +25,7 @@ func Manifest(q ManifestRequest) (M, error) {
 	}
 	const maxEntries = 5000
 	var total int64
+	buf := make([]byte, 32<<10)
 	hash := func(path string, info fs.FileInfo) (string, error) {
 		remaining := int64(1<<30) - total
 		if info.Size() > remaining {
@@ -36,7 +37,7 @@ func Manifest(q ManifestRequest) (M, error) {
 		}
 		defer f.Close()
 		h := sha256.New()
-		n, e := io.Copy(h, io.LimitReader(f, remaining+1))
+		n, e := io.CopyBuffer(h, io.LimitReader(f, info.Size()+1), buf)
 		if e != nil {
 			return "", e
 		}
@@ -56,6 +57,9 @@ func Manifest(q ManifestRequest) (M, error) {
 			visited++
 			if visited > 100000 {
 				return errors.New("too many directory entries")
+			}
+			if skip := skipReparse(d); skip != nil {
+				return skip
 			}
 			if !d.Type().IsRegular() {
 				return nil
@@ -90,7 +94,9 @@ func Manifest(q ManifestRequest) (M, error) {
 	}
 	counts := map[string]int{"OK": 0, "MISMATCH": 0, "MISSING": 0, "UNSAFE": 0}
 	results := []M{}
-	for _, line := range strings.Split(q.Manifest, "\n") {
+	for rest := q.Manifest; rest != ""; {
+		var line string
+		line, rest, _ = strings.Cut(rest, "\n")
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
@@ -115,7 +121,7 @@ func Manifest(q ManifestRequest) (M, error) {
 					status = "MISSING"
 					break
 				}
-				if e != nil || info.Mode()&fs.ModeSymlink != 0 {
+				if e != nil || info.Mode()&fs.ModeSymlink != 0 || reparse(info) {
 					break
 				}
 				if i < len(parts)-1 {

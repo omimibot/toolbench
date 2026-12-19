@@ -1085,6 +1085,7 @@ body.pin-window {
   height: 76px;
 }
 .tabs select {
+  min-width: 0;
   width: min(100%, 280px);
 }
 #length[hidden] {

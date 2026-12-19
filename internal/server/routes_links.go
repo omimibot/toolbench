@@ -27,7 +27,7 @@ func postLink[T any](mux *http.ServeMux, path string, fn func(context.Context, T
 		}
 		v, e := fn(r.Context(), req)
 		if e != nil {
-			fail(w, 400, e.Error())
+			requestError(w, 400, e)
 			return
 		}
 		reply(w, 200, v)

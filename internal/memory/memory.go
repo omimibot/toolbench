@@ -276,7 +276,8 @@ type Manager struct {
 	initHook    func(*Policy)
 	now         func() time.Time
 
-	cleanMu sync.Mutex // serializes cleanup executions
+	policyMu sync.Mutex // serialize persistence and publication
+	cleanMu  sync.Mutex // serializes cleanup executions
 
 	mu              sync.Mutex
 	policy          Policy
@@ -346,11 +347,19 @@ func (m *Manager) savePolicy(p Policy) error {
 	if err != nil {
 		return err
 	}
-	tmp := m.configPath + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(m.configPath), ".policy-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.configPath)
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(b)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), m.configPath)
 }
 
 func (m *Manager) notifyWake() {
@@ -375,6 +384,8 @@ func (m *Manager) UpdatePolicy(p Policy) (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
+	m.policyMu.Lock()
+	defer m.policyMu.Unlock()
 	if err := m.savePolicy(valid); err != nil {
 		return Policy{}, err
 	}
@@ -386,6 +397,7 @@ func (m *Manager) UpdatePolicy(p Policy) (Policy, error) {
 	}
 	m.mu.Unlock()
 	m.notifyWake()
+	valid.ExcludeProcesses = append([]string(nil), valid.ExcludeProcesses...)
 	return valid, nil
 }
 

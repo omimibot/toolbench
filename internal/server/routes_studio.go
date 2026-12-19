@@ -39,13 +39,13 @@ func registerStudio(mux *http.ServeMux) {
 			}
 			m, e := convert.Decode(q.Image, convert.Options{})
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			if name == "palette" {
 				result, e := convert.Palette(m)
 				if e != nil {
-					fail(w, 400, e.Error())
+					requestError(w, 400, e)
 					return
 				}
 				reply(w, 200, result)
@@ -53,7 +53,7 @@ func registerStudio(mux *http.ServeMux) {
 			}
 			b, e := convert.Favicon(m)
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			w.Header().Set("Content-Type", "application/zip")
@@ -72,7 +72,7 @@ func registerStudio(mux *http.ServeMux) {
 		}
 		b, err := convert.AnimatedGIF(q.Frames, q.GIFOptions)
 		if err != nil {
-			fail(w, 400, err.Error())
+			requestError(w, 400, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -86,7 +86,7 @@ func registerStudio(mux *http.ServeMux) {
 		}
 		b, err := pdf.TextPDF(q)
 		if err != nil {
-			fail(w, 400, err.Error())
+			requestError(w, 400, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/pdf")
@@ -109,19 +109,19 @@ func registerStudio(mux *http.ServeMux) {
 			}
 			f, e := os.Open(q.Path)
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			defer f.Close()
 			q.Data, e = io.ReadAll(io.LimitReader(f, pdf.MaxInspectBytes+1))
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 		}
 		m, e := pdf.Inspect(q.Data)
 		if e != nil {
-			fail(w, 400, e.Error())
+			requestError(w, 400, e)
 			return
 		}
 		reply(w, 200, m)
@@ -136,7 +136,7 @@ func registerStudio(mux *http.ServeMux) {
 		}
 		b, e := pdf.Stitch(req.Images, req.Options)
 		if e != nil {
-			fail(w, 400, e.Error())
+			requestError(w, 400, e)
 			return
 		}
 		w.Header().Set("Content-Type", "application/pdf")
@@ -159,12 +159,12 @@ func registerStudio(mux *http.ServeMux) {
 			}
 			m, e := convert.Decode(req.Image, req.Options)
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			if path == "pin/native" {
 				if e = pin.Launch(m, req.Opacity, "Toolbench"); e != nil {
-					fail(w, 400, e.Error())
+					requestError(w, 400, e)
 					return
 				}
 				reply(w, 200, map[string]bool{"started": true})
@@ -172,7 +172,7 @@ func registerStudio(mux *http.ServeMux) {
 			}
 			b, e := convert.Encode(m, req.Format, req.Quality)
 			if e != nil {
-				fail(w, 400, e.Error())
+				requestError(w, 400, e)
 				return
 			}
 			// Stream both fields to avoid buffering multiple copies of large exports.
@@ -183,10 +183,10 @@ func registerStudio(mux *http.ServeMux) {
 	}
 }
 
-func studioJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+func studioJSON[T any](w http.ResponseWriter, r *http.Request, v *T) bool {
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+	if d.Decode(&v) != nil || v == nil || d.Decode(new(struct{})) != io.EOF {
 		fail(w, 400, "invalid or oversized Studio request")
 		return false
 	}

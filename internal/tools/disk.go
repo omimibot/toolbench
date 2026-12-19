@@ -29,8 +29,8 @@ func Disk(r Request) (M, error)       { return walk(r, false) }
 func Duplicates(r Request) (M, error) { return walk(r, true) }
 func walk(r Request, dups bool) (M, error) {
 	root := filepath.Clean(r.Path)
-	s, e := os.Lstat(root)
-	if r.Path == "" || e != nil || !s.IsDir() {
+	_, e := localDirectory(r.Path)
+	if e != nil {
 		return nil, errors.New("choose a directory")
 	}
 	// Keep only the largest files, even when walking millions of entries.
@@ -46,6 +46,9 @@ func walk(r Request, dups bool) (M, error) {
 			}
 			skipped++
 			return nil
+		}
+		if skip := skipReparse(d); skip != nil {
+			return skip
 		}
 		if !d.Type().IsRegular() {
 			return nil
@@ -98,19 +101,24 @@ func walk(r Request, dups bool) (M, error) {
 				}
 				byHash := map[string][]string{}
 				for _, p := range bucket {
-					f, e := os.Open(p)
+					info, e := os.Lstat(p)
+					if e != nil || !info.Mode().IsRegular() || reparse(info) || info.Size() != n {
+						skipped++
+						continue
+					}
+					f, e := openChecked(p, info)
 					if e != nil {
 						skipped++
 						continue
 					}
-					var src io.Reader = f
+					want := n
 					if partial {
-						src = io.LimitReader(f, 4096)
+						want = min(n, 4096)
 					}
 					h := sha256.New()
-					_, e = io.CopyBuffer(h, struct{ io.Reader }{src}, buf)
+					copied, e := io.CopyBuffer(h, io.LimitReader(f, want), buf)
 					f.Close()
-					if e != nil {
+					if e != nil || copied != want {
 						skipped++
 						continue
 					}
@@ -124,6 +132,9 @@ func walk(r Request, dups bool) (M, error) {
 				}
 			}
 			buckets = next
+			if n <= 4096 {
+				break
+			}
 		}
 		for _, g := range buckets {
 			save := int64(len(g)-1) * n

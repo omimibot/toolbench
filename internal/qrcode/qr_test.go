@@ -86,3 +86,10 @@ func TestRender(t *testing.T) {
 		t.Fatal("scale")
 	}
 }
+func TestInvalidSymbol(t *testing.T) {
+	for _, c := range []*Code{nil, {}, {Version: 1}} {
+		if _, err := c.PNG(1); err == nil || c.SVG() != "" {
+			t.Fatal(c)
+		}
+	}
+}

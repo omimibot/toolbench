@@ -52,12 +52,15 @@ func safeRoot(root string) error {
 	if !filepath.IsAbs(root) || filepath.Dir(root) == root {
 		return errors.New("choose an absolute non-root directory")
 	}
+	return checkDirectory(root)
+}
+func checkDirectory(root string) error {
 	for p := root; ; p = filepath.Dir(p) {
 		s, e := os.Lstat(p)
 		if e != nil {
 			return e
 		}
-		if !s.IsDir() || s.Mode()&os.ModeSymlink != 0 {
+		if !s.IsDir() || s.Mode()&os.ModeSymlink != 0 || reparse(s) {
 			return errors.New("expected a directory without symlinks")
 		}
 		if filepath.Dir(p) == p {
@@ -162,7 +165,7 @@ func plan(q RenameRequest, journal string) (batch, error) {
 			if s.IsDir() != entry.IsDir() {
 				return fmt.Errorf("entry type changed: %s", before)
 			}
-			if !validName(name) || s.Mode()&os.ModeSymlink != 0 || !s.IsDir() && !s.Mode().IsRegular() {
+			if !validName(name) || s.Mode()&os.ModeSymlink != 0 || reparse(s) || !s.IsDir() && !s.Mode().IsRegular() {
 				return fmt.Errorf("unsafe entry or symlink: %s", before)
 			}
 			next := name
@@ -225,13 +228,24 @@ func plan(q RenameRequest, journal string) (batch, error) {
 
 type move struct{ from, to string }
 
+func safeRelative(p string) bool {
+	if !filepath.IsLocal(p) || filepath.Clean(p) != p {
+		return false
+	}
+	for _, part := range strings.Split(p, string(filepath.Separator)) {
+		if !validName(part) {
+			return false
+		}
+	}
+	return true
+}
 func moveFree(m move) error {
 	if e := safeRoot(filepath.Dir(m.from)); e != nil {
 		return e
 	}
 	if s, e := os.Lstat(m.from); e != nil {
 		return e
-	} else if s.Mode()&os.ModeSymlink != 0 {
+	} else if s.Mode()&os.ModeSymlink != 0 || reparse(s) {
 		return errors.New("symlink rejected")
 	}
 	if _, e := os.Lstat(m.to); !os.IsNotExist(e) {
@@ -256,7 +270,7 @@ func (b batch) execute(undo bool, commit func() error) (err error) {
 	groups := [][]move{}
 	last := ""
 	for _, r := range b.Rows {
-		if !filepath.IsLocal(r.Before) || !filepath.IsLocal(r.After) {
+		if !safeRelative(r.Before) || !safeRelative(r.After) {
 			return errors.New("unsafe journal path")
 		}
 		from := filepath.Join(b.Root, r.Before)
@@ -397,7 +411,7 @@ func (r *Renamer) Run(action string, q RenameRequest) (M, error) {
 			if e != nil {
 				return nil, e
 			}
-			if s.Mode()&os.ModeSymlink != 0 || s.IsDir() != row.Dir || !row.Dir && (s.Size() != row.Size || s.ModTime().UnixNano() != row.Modified) {
+			if s.Mode()&os.ModeSymlink != 0 || reparse(s) || s.IsDir() != row.Dir || !row.Dir && (s.Size() != row.Size || s.ModTime().UnixNano() != row.Modified) {
 				return nil, fmt.Errorf("entry changed: %s", row.After)
 			}
 		}

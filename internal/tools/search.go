@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -22,9 +23,8 @@ type SearchRequest struct {
 }
 
 func localDirectory(path string) (string, error) {
-	root := filepath.Clean(path)
-	info, err := os.Lstat(root)
-	if strings.TrimSpace(path) == "" || err != nil || !info.IsDir() {
+	root, err := filepath.Abs(path)
+	if strings.TrimSpace(path) == "" || err != nil || checkDirectory(root) != nil {
 		return "", errors.New("choose a directory without symlinks")
 	}
 	return root, nil
@@ -44,6 +44,14 @@ func openChecked(path string, info fs.FileInfo) (*os.File, error) {
 	return f, nil
 }
 
+func skipReparse(d fs.DirEntry) error {
+	if runtime.GOOS == "windows" && d.IsDir() {
+		if info, e := d.Info(); e != nil || reparse(info) {
+			return fs.SkipDir
+		}
+	}
+	return nil
+}
 func Search(q SearchRequest) (M, error) {
 	root, err := localDirectory(q.Path)
 	if err != nil {
@@ -105,6 +113,9 @@ func Search(q SearchRequest) (M, error) {
 			}
 			return nil
 		}
+		if skip := skipReparse(d); skip != nil {
+			return skip
+		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
@@ -119,7 +130,7 @@ func Search(q SearchRequest) (M, error) {
 		}
 		candidates++
 		info, e := d.Info()
-		if e != nil || info.Size() > q.MaxFileBytes {
+		if e != nil || reparse(info) || info.Size() > q.MaxFileBytes {
 			truncated = true
 			return nil
 		}

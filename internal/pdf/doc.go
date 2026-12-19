@@ -76,7 +76,9 @@ func TextPDF(q Document) ([]byte, error) {
 	pages := []*bytes.Buffer{{}}
 	y := height - q.Margin
 	code := false
-	for _, raw := range strings.Split(strings.ReplaceAll(q.Input, "\r\n", "\n"), "\n") {
+	for rest, more := q.Input, true; more; {
+		var raw string
+		raw, rest, more = strings.Cut(rest, "\n")
 		line := printable(strings.TrimSuffix(raw, "\r"))
 		font, size, indent := 1, 11, 0
 		rule := false

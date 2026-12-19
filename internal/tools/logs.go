@@ -76,19 +76,21 @@ func logs(r Request, ctf bool) (M, error) {
 			decoded, _ := url.QueryUnescape(line)
 			hits := 0
 			for k, re := range indicators {
-				if re.MatchString(line) || re.MatchString(decoded) {
+				if re.MatchString(line) || decoded != line && re.MatchString(decoded) {
 					iocs[k]++
 					hits++
 				}
 			}
 			if len(flags) < 200 {
 				a := hunt(line)
-				flags = append(flags, a...)
+				for _, flag := range a[:min(len(a), 200-len(flags))] {
+					flags = append(flags, strings.Clone(flag))
+				}
 				hits += len(a)
 			}
 			if hits > 0 {
-				if ip := ipRE.FindString(line); net.ParseIP(ip) != nil && len(ips) < 50000 {
-					ips[ip] += hits
+				if ip := ipRE.FindString(line); net.ParseIP(ip) != nil && (len(ips) < 50000 || ips[ip] > 0) {
+					ips[strings.Clone(ip)] += hits
 				}
 			}
 			continue
@@ -121,12 +123,12 @@ func logs(r Request, ctf bool) (M, error) {
 		levels[level]++
 		bad := level == "error" || level == "fatal" || level == "panic" || level == "critical"
 		if m := statusRE.FindStringSubmatch(line); m != nil {
-			status[m[1]]++
+			status[strings.Clone(m[1])]++
 			bad = bad || m[1][0] == '5'
 		}
 		t := stamp.FindString(line)
 		if len(timeline) == 0 || len(timeline) < 2000 && (timeline[len(timeline)-1].Time != t || t == "" && timeline[len(timeline)-1].Lines >= 100) {
-			timeline = append(timeline, bucket{Time: t})
+			timeline = append(timeline, bucket{Time: strings.Clone(t)})
 		}
 		b := &timeline[len(timeline)-1]
 		b.Lines++

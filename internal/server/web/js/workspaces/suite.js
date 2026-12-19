@@ -1,3 +1,4 @@
+import { read } from "./studio.js";
 import { esc, icon, snack, chips, field, folder, table } from "../core.js";
 
 const area = (label) =>
@@ -715,12 +716,7 @@ IPv6     ${d.link_local}`;
           const file = el.files[0];
           if (!file || (!q.diff && el.dataset.file === "other_data")) continue;
           if (file.size > 64 * 1024 * 1024) throw Error("File exceeds 64 MiB");
-          q[el.dataset.file] = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result.split(",")[1]);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(file);
-          });
+          q[el.dataset.file] = await read(file, signal);
           const other = el.dataset.file === "other_data";
           delete q[other ? "other" : "input"];
           delete q[other ? "other_path" : "path"];

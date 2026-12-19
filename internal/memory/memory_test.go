@@ -287,3 +287,24 @@ func TestNativeSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyOwnership(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy")
+	if err := os.WriteFile(path+".tmp", []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(WithConfigPath(path))
+	p := m.Policy()
+	p.ExcludeProcesses = []string{"keep"}
+	got, err := m.UpdatePolicy(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.ExcludeProcesses[0] = "changed"
+	if m.Policy().ExcludeProcesses[0] != "keep" {
+		t.Fatal("policy aliased")
+	}
+	if b, _ := os.ReadFile(path + ".tmp"); string(b) != "existing" {
+		t.Fatal("overwrote unrelated file")
+	}
+}

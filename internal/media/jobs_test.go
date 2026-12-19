@@ -239,3 +239,15 @@ func TestRejectSymlinkStage(t *testing.T) {
 		t.Fatal(files, e)
 	}
 }
+
+func TestCloseQueued(t *testing.T) {
+	m := New(t.TempDir())
+	m.active = 2
+	if _, e := m.enqueue(Request{URL: testURL}, &TranscodeRequest{}); e != nil {
+		t.Fatal(e)
+	}
+	m.Close()
+	if w := m.jobs[0]; w.State != "canceled" || w.req.URL != "" || w.local != nil || w.ctx.Err() == nil {
+		t.Fatal("queued data retained")
+	}
+}

@@ -41,3 +41,34 @@ func TestManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkedAncestor(t *testing.T) {
+	root := t.TempDir()
+	putFixture(t, root, "real/sub/a", "abc")
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "alias")); err != nil {
+		t.Skip(err)
+	}
+	path := filepath.Join(root, "alias", "sub")
+	if _, err := Search(SearchRequest{Path: path, Query: "abc"}); err == nil {
+		t.Error("search crossed link")
+	}
+	if _, err := Manifest(ManifestRequest{Path: path, Mode: "generate"}); err == nil {
+		t.Error("manifest crossed link")
+	}
+	if _, err := Duplicates(Request{Path: path}); err == nil {
+		t.Error("duplicates crossed link")
+	}
+}
+func TestJournalPaths(t *testing.T) {
+	for _, s := range []string{".", "a/../b", "../file", "x:stream", "file."} {
+		if safeRelative(s) {
+			t.Error(s)
+		}
+	}
+}
+func TestForensicLimit(t *testing.T) {
+	got, e := Forensics(Request{Input: strings.Repeat("flag{a} flag{b} flag{c}\n", 70)})
+	if e != nil || len(got["flags"].([]string)) != 200 {
+		t.Fatal(e, got)
+	}
+}

@@ -125,7 +125,7 @@ func (e entry) open() (*os.File, error) {
 		return nil, err
 	}
 	i, err := f.Stat()
-	if err != nil || !i.Mode().IsRegular() || !os.SameFile(i, e.info) {
+	if err != nil || !i.Mode().IsRegular() || !os.SameFile(i, e.info) || i.Size() != e.info.Size() || !i.ModTime().Equal(e.info.ModTime()) {
 		f.Close()
 		return nil, unsafePath
 	}
@@ -146,7 +146,7 @@ func (f item) archive(w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(dst, src)
+		_, err = io.CopyN(dst, src, e.info.Size())
 		src.Close()
 		if err != nil {
 			return err

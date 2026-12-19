@@ -8,8 +8,35 @@ import (
 	"strings"
 )
 
+type trackedWriter struct {
+	http.ResponseWriter
+	committed bool
+}
+
+func (w *trackedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *trackedWriter) WriteHeader(code int) {
+	w.ResponseWriter.WriteHeader(code)
+	w.committed = true
+}
+func (w *trackedWriter) Write(p []byte) (int, error) {
+	w.committed = true
+	return w.ResponseWriter.Write(p)
+}
+
 func middleware(host, token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response := &trackedWriter{ResponseWriter: w}
+		defer func() {
+			if v := recover(); v != nil {
+				// A partial download must never look like a successful response.
+				if response.committed || v == http.ErrAbortHandler {
+					panic(http.ErrAbortHandler)
+				}
+				w.Header().Del("Content-Length")
+				w.Header().Del("Content-Disposition")
+				fail(w, 500, "internal server error")
+			}
+		}()
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -21,7 +48,7 @@ func middleware(host, token string, next http.Handler) http.Handler {
 			fail(w, 403, "invalid host or origin")
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Toolbench-Token")), []byte(token)) != 1 {
+		if strings.HasPrefix(r.URL.Path, "/api/") && (token == "" || len(r.Header.Values("X-Toolbench-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Toolbench-Token")), []byte(token)) != 1) {
 			fail(w, 403, "invalid token")
 			return
 		}
@@ -31,6 +58,6 @@ func middleware(host, token string, next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(response, r)
 	})
 }

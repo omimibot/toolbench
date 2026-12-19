@@ -309,3 +309,21 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal("stale peer")
 	}
 }
+
+func TestArchiveChangedFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a")
+	if e := os.WriteFile(p, []byte("before"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	f, e := snapshot(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(p, []byte("after"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if f.archive(io.Discard) == nil {
+		t.Fatal("changed entry accepted")
+	}
+}

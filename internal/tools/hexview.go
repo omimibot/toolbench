@@ -67,31 +67,42 @@ func HexView(q HexRequest) (M, error) {
 		return nil, e
 	}
 	var out strings.Builder
+	out.Grow((len(a) + 15) / 16 * 76)
+	var asciiBuf [16]byte
 	for i := 0; i < len(a); i += 16 {
 		row := a[i:min(i+16, len(a))]
-		ascii := bytes.Clone(row)
+		ascii := asciiBuf[:len(row)]
+		copy(ascii, row)
 		for j, c := range ascii {
 			if c < 32 || c > 126 {
 				ascii[j] = '.'
 			}
 		}
-		fmt.Fprintf(&out, "%08x: %-47s  %s\n", q.Offset+i, fmt.Sprintf("% x", row), ascii)
+		fmt.Fprintf(&out, "%08x: %- 47x  %s\n", q.Offset+i, row, ascii)
 	}
 	m := M{"output": out.String(), "size": size, "offset": q.Offset}
 	if q.Search != "" {
-		pattern := []byte(q.Search)
+		// A longer pattern cannot occur within even the largest page.
+		var pattern []byte
 		switch q.SearchMode {
 		case "hex":
+			if len(q.Search) > 64<<10 {
+				return nil, fmt.Errorf("hex search exceeds 64 KiB")
+			}
 			pattern, e = hex.DecodeString(strings.Join(strings.Fields(q.Search), ""))
 			if e != nil || len(pattern) == 0 {
 				return nil, fmt.Errorf("expected hex byte pairs")
 			}
 		case "", "ascii":
+			if len(q.Search) > len(a) {
+				break
+			}
+			pattern = []byte(q.Search)
 		default:
 			return nil, fmt.Errorf("unknown search mode")
 		}
 		hits := []int{}
-		for i := 0; i+len(pattern) <= len(a); i++ {
+		for i := 0; len(pattern) > 0 && i+len(pattern) <= len(a); i++ {
 			if bytes.Equal(a[i:i+len(pattern)], pattern) {
 				hits = append(hits, q.Offset+i)
 			}

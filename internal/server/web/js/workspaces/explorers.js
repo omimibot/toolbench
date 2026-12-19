@@ -107,7 +107,13 @@ export function explorers(el, { tool, api, workspace, signal }) {
           result.textContent = "File exceeds 4 MiB";
           return;
         }
-        form.elements.input.value = await f.text();
+        try {
+          const input = await read(f, signal, true);
+          if (!signal.aborted && file.files[0] === f)
+            form.elements.input.value = input;
+        } catch (err) {
+          if (!signal.aborted) result.textContent = err.message;
+        }
         return;
       }
       if (preview) URL.revokeObjectURL(preview);
@@ -138,7 +144,7 @@ export function explorers(el, { tool, api, workspace, signal }) {
       }
       if (id === "json-schema") q.mode = event.submitter?.value || "infer";
       if (id === "palette" || id === "favicon")
-        q.image = await read(file.files[0]);
+        q.image = await read(file.files[0], signal);
       const d = await api(path, q);
       if (signal.aborted) return;
       let copy, label;

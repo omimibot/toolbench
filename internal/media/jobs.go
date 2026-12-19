@@ -190,6 +190,11 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
 	for _, w := range m.jobs {
+		if w.State == "queued" {
+			w.State = "canceled"
+			w.req.URL = ""
+			w.local = nil
+		}
 		w.cancel()
 	}
 	m.mu.Unlock()

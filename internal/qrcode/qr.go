@@ -276,7 +276,17 @@ func penalty(a []bool, n int) int {
 	return score + 10*(abs(20*dark-10*len(a))/len(a))
 }
 
+func (c *Code) valid() bool {
+	if c == nil || c.Version < 1 || c.Version >= len(specs) {
+		return false
+	}
+	n := 17 + c.Version*4
+	return len(c.modules) == n*n
+}
 func (c *Code) SVG() string {
+	if !c.valid() {
+		return ""
+	}
 	n := 17 + c.Version*4
 	var s strings.Builder
 	fmt.Fprintf(&s, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" shape-rendering="crispEdges"><rect width="100%%" height="100%%" fill="white"/><path d="`, n+8, n+8)
@@ -289,6 +299,9 @@ func (c *Code) SVG() string {
 }
 
 func (c *Code) PNG(scale int) ([]byte, error) {
+	if !c.valid() {
+		return nil, errors.New("invalid QR symbol")
+	}
 	if scale < 1 || scale > 64 {
 		return nil, errors.New("invalid QR scale")
 	}

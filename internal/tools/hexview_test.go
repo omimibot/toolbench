@@ -20,7 +20,7 @@ func TestHexView(t *testing.T) {
 	if e := os.Truncate(path, 64<<20+1); e != nil {
 		t.Fatal(e)
 	}
-	for _, q := range []HexRequest{{Path: path}, {Offset: -1}, {Length: 16385}, {Data: "!"}, {Search: "a", SearchMode: "hex"}} {
+	for _, q := range []HexRequest{{Path: path}, {Offset: -1}, {Length: 16385}, {Data: "!"}, {Search: "a", SearchMode: "hex"}, {Search: strings.Repeat("ab ", 30000), SearchMode: "hex"}} {
 		if _, e := HexView(q); e == nil {
 			t.Fatal(q)
 		}

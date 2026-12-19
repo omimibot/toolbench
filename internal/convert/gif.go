@@ -29,7 +29,7 @@ func AnimatedGIF(frames [][]byte, o GIFOptions) ([]byte, error) {
 			return nil, err
 		}
 		opts[i] = Options{Width: min(c.Width, o.Width), Height: min(c.Height, o.Height), Preserve: true}
-		if err = budget.Reserve(b, opts[i]); err != nil {
+		if err = budget.reserve(len(b), c, opts[i]); err != nil {
 			return nil, err
 		}
 		w, h, _ := opts[i].Size(c)

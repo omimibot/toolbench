@@ -117,3 +117,25 @@ func FuzzBMP(f *testing.F) {
 		}
 	})
 }
+
+func TestInvalidImages(t *testing.T) {
+	for _, m := range []*image.NRGBA{nil, {}} {
+		if _, e := Palette(m); e == nil {
+			t.Error("palette")
+		}
+		if _, e := Favicon(m); e == nil {
+			t.Error("favicon")
+		}
+		if _, e := EncodeBMP(m, 24); e == nil {
+			t.Error("BMP")
+		}
+		if _, e := Encode(m, "png", 100); e == nil {
+			t.Error("PNG")
+		}
+	}
+	m := image.NewNRGBA(image.Rect(2, 3, 4, 5))
+	m.SetNRGBA(2, 3, color.NRGBA{R: 255, A: 255})
+	if sample(m, 0, 0).R != 255 {
+		t.Fatal("offset image")
+	}
+}

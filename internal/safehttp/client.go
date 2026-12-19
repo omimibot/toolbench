@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -46,8 +47,11 @@ func Public(a netip.Addr) bool {
 
 // Parse validates syntax and literal addresses without network access.
 func Parse(raw string) (*url.URL, error) {
+	if len(raw) > 16384 {
+		return nil, invalid
+	}
 	u, e := url.Parse(raw)
-	if e != nil || len(raw) > 16384 || strings.Contains(raw, " ") || strings.IndexFunc(raw, unicode.IsControl) >= 0 || strings.Contains(raw, "\\") || u.Opaque != "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" || strings.HasSuffix(u.Host, ":") || u.Port() != "" && u.Port() != "80" && u.Port() != "443" {
+	if e != nil || strings.Contains(raw, " ") || strings.IndexFunc(raw, unicode.IsControl) >= 0 || strings.Contains(raw, "\\") || u.Opaque != "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" || strings.HasSuffix(u.Host, ":") || u.Port() != "" && u.Port() != "80" && u.Port() != "443" {
 		return nil, invalid
 	}
 	h := u.Hostname()
@@ -60,6 +64,9 @@ func Parse(raw string) (*url.URL, error) {
 			return nil, invalid
 		}
 		parts := strings.Split(strings.TrimSuffix(h, "."), ".")
+		if strings.EqualFold(parts[len(parts)-1], "localhost") {
+			return nil, invalid
+		}
 		if numeric.MatchString(parts[len(parts)-1]) {
 			return nil, invalid
 		}
@@ -117,6 +124,9 @@ func (c *Client) Fetch(ctx context.Context, raw string, limit int64, open func(R
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out := Response{Redirects: []string{}}
+	if open == nil {
+		return out, invalid
+	}
 	if limit <= 0 || limit > 1<<30 {
 		return out, errors.New("invalid byte limit")
 	}
@@ -140,6 +150,9 @@ func (c *Client) Fetch(ctx context.Context, raw string, limit int64, open func(R
 			if len(out.Redirects) >= 5 {
 				return out, errors.New("too many redirects")
 			}
+			if len(res.Header.Values("Location")) != 1 {
+				return out, invalid
+			}
 			loc := res.Header.Get("Location")
 			next, e := u.Parse(loc)
 			if e != nil || loc == "" {
@@ -157,6 +170,9 @@ func (c *Client) Fetch(ctx context.Context, raw string, limit int64, open func(R
 		if e != nil {
 			return out, e
 		}
+		if w == nil {
+			return out, invalid
+		}
 		n, e := io.Copy(w, io.LimitReader(res.Body, limit))
 		if e == nil && n == limit {
 			if extra, err := io.CopyN(io.Discard, res.Body, 1); extra != 0 {
@@ -171,16 +187,34 @@ func (c *Client) Fetch(ctx context.Context, raw string, limit int64, open func(R
 
 // RoundTrip sends exactly one request. Explicit localhost access never uses DNS.
 func (c *Client) RoundTrip(req *http.Request, allowLoopback bool) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, invalid
+	}
 	u := req.URL
+	if u.Opaque != "" || req.Host != "" && !strings.EqualFold(req.Host, u.Host) {
+		return nil, invalid
+	}
+	if p := u.Port(); p != "" {
+		if n, e := strconv.ParseUint(p, 10, 16); e != nil || n == 0 {
+			return nil, invalid
+		}
+	}
 	if u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.HasSuffix(u.Host, ":") {
 		return nil, invalid
 	}
 	ip := ""
 	if allowLoopback {
-		switch strings.ToLower(u.Hostname()) {
+		h := strings.ToLower(u.Hostname())
+		switch h {
 		case "localhost", "127.0.0.1":
+			if strings.HasPrefix(u.Host, "[") {
+				return nil, invalid
+			}
 			ip = "127.0.0.1"
 		case "::1":
+			if !strings.HasPrefix(u.Host, "[::1]") {
+				return nil, invalid
+			}
 			ip = "::1"
 		}
 	}
