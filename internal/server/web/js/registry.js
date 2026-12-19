@@ -36,6 +36,9 @@ export const workspaces = [
       { id: "dns", label: "DNS Inspector" },
       { id: "mac", label: "MAC Address, EUI-64 & OUI" },
       { id: "chmod", label: "Chmod" },
+      { id: "search", label: "File Search" },
+      { id: "manifest", label: "SHA256SUMS Manifest" },
+      { id: "ip-convert", label: "IPv4/IPv6 Converter" },
     ],
   },
   {
@@ -85,6 +88,9 @@ export const workspaces = [
       { id: "timezones", label: "World Clock & Date Diff" },
       { id: "curl", label: "cURL to Code" },
       { id: "sql", label: "SQL Formatter" },
+      { id: "gitignore", label: ".gitignore Generator" },
+      { id: "nginx", label: "Nginx Config Generator" },
+      { id: "template", label: "Template Expander" },
       { id: "markdown", label: "Markdown Preview" },
       { id: "text", label: "Text & Number Bases" },
       { id: "color", label: "Color & Contrast" },
@@ -118,6 +124,7 @@ export const workspaces = [
     icon: "analyze",
     tools: [
       { id: "entities", label: "Entity Extractor" },
+      { id: "ua", label: "User-Agent Parser" },
       {
         id: "recipe",
         label: "Recipe",

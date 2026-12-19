@@ -14,7 +14,7 @@ func TestPowerRoutes(t *testing.T) {
 	t.Setenv("HOME", config)
 	h := New(host)
 	key := session(t, h)
-	for _, route := range []string{"analyze/protobuf", "system/mac", "dev/json-types", "dev/timezones", "security/key-inspect", "analyze/hex", "convert/xml", "dev/env-diff", "dev/docker-compose", "security/certgen", "ctf/classic", "convert/qr", "dev/json-query", "dev/json-diff", "dev/calc", "security/http-headers", "security/keygen", "security/hmac", "links/media/transcode", "security/x509", "security/regex-test", "system/chmod", "dev/curl", "dev/sql", "dev/markdown", "dev/text", "vault/notes", "vault/notes/delete", "convert/data", "dev/cron", "dev/cidr", "dev/color", "dev/secrets", "disk/rename/preview", "disk/rename/apply", "disk/rename/undo", "disk/rename/history"} {
+	for _, route := range []string{"system/search", "system/manifest", "system/ip-convert", "dev/nginx", "dev/gitignore", "dev/template", "analyze/ua", "analyze/protobuf", "system/mac", "dev/json-types", "dev/timezones", "security/key-inspect", "analyze/hex", "convert/xml", "dev/env-diff", "dev/docker-compose", "security/certgen", "ctf/classic", "convert/qr", "dev/json-query", "dev/json-diff", "dev/calc", "security/http-headers", "security/keygen", "security/hmac", "links/media/transcode", "security/x509", "security/regex-test", "system/chmod", "dev/curl", "dev/sql", "dev/markdown", "dev/text", "vault/notes", "vault/notes/delete", "convert/data", "dev/cron", "dev/cidr", "dev/color", "dev/secrets", "disk/rename/preview", "disk/rename/apply", "disk/rename/undo", "disk/rename/history"} {
 		method := "POST"
 		if route == "disk/rename/history" {
 			method = "GET"

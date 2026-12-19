@@ -1,4 +1,4 @@
-import { esc, icon, snack, chips } from "../core.js";
+import { esc, icon, snack, chips, field, folder, table } from "../core.js";
 
 const area = (label) =>
   `<label>${label}<textarea name="input" spellcheck="false" rows="9"></textarea></label>`;
@@ -37,7 +37,93 @@ const languages = {
 };
 const numeric = (name, label, value, min = "", max = "", step = "any") =>
   `<label>${label}<input name="${name}" type="number" required min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
+const toggle = (name, label, checked = false) =>
+  `<label class="row"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}>${label}</label>`;
 const definitions = {
+  search: [
+    "system/search",
+    folder +
+      field("query", "Search for", "Literal text or RE2 expression") +
+      field("glob", "Filename glob", "*.go") +
+      '<div class="row">' +
+      toggle("regex", "RE2 regex") +
+      toggle("case_insensitive", "Ignore case") +
+      toggle("skip_hidden", "Skip hidden", true) +
+      '</div><details><summary>Search limits</summary><div class="stack">' +
+      numeric("max_files", "Files", 5000, 1, 5000, 1) +
+      numeric("max_file_bytes", "Bytes per file", 4194304, 1, 4194304, 1) +
+      numeric("max_matches", "Matches", 500, 1, 500, 1) +
+      "</div></details>",
+    "Search files",
+  ],
+  manifest: [
+    "system/manifest",
+    folder +
+      select("Mode", "mode", { generate: "Generate", verify: "Verify" }) +
+      '<div data-mode="verify">' +
+      field(
+        "manifest",
+        "Paste SHA256SUMS",
+        "SHA-256 followed by two spaces and a relative path",
+        true,
+      ) +
+      "</div><small>Up to 5,000 files and 1 GiB. Symlinks are excluded.</small>",
+    "Run manifest",
+  ],
+  gitignore: [
+    "dev/gitignore",
+    '<fieldset class="presets"><legend>Stack presets</legend>' +
+      Object.entries({
+        go: "Go",
+        rust: "Rust",
+        python: "Python",
+        node: "Node.js",
+        java: "Java",
+        cpp: "C++",
+        docker: "Docker",
+        linux: "Linux",
+        macos: "macOS",
+        windows: "Windows",
+        vscode: "VS Code",
+        jetbrains: "JetBrains",
+      })
+        .map(([key, label]) => toggle(key, label))
+        .join("") +
+      "</fieldset>",
+    "Generate .gitignore",
+  ],
+  nginx: [
+    "dev/nginx",
+    field("domain", "Domain", "example.com") +
+      select("Mode", "mode", {
+        proxy: "Reverse proxy",
+        spa: "Single-page app",
+        static: "Static site",
+      }) +
+      '<div class="stack" data-mode="proxy">' +
+      field("upstream", "Upstream", "127.0.0.1:8080") +
+      toggle("websocket", "WebSocket") +
+      '</div><div class="row">' +
+      toggle("tls", "TLS") +
+      toggle("security_headers", "Security headers", true) +
+      toggle("gzip", "Gzip") +
+      "</div>",
+    "Generate config",
+  ],
+  template: [
+    "dev/template",
+    field("template", "Template", "Hello {{user.name}}", true) +
+      field("data", "JSON or .env data", '{"user":{"name":"Ada"}}', true) +
+      toggle("strict", "Require every key"),
+    "Expand template",
+  ],
+  ua: ["analyze/ua", area("User-Agent"), "Parse User-Agent"],
+  "ip-convert": [
+    "system/ip-convert",
+    field("input", "IPv4, IPv6 or decimal", "192.168.1.1"),
+    "Convert address",
+  ],
+
   "text-pdf": [
     "convert/text-pdf",
     select("Document format", "mode", {
@@ -214,7 +300,7 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
     revision = 0,
     timer,
     language = 0;
-  if (id === "math" || id === "mock") {
+  if (["math", "mock", "manifest", "nginx"].includes(id)) {
     const sync = () => {
       for (const panel of form.querySelectorAll("[data-mode]")) {
         panel.hidden = panel.dataset.mode !== form.mode.value;
@@ -275,6 +361,61 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       button.onclick = fn;
       detail.append(button);
     }
+    function rows(headers, values) {
+      detail.insertAdjacentHTML(
+        "beforeend",
+        table(
+          headers,
+          values.map((row) => row.map((v) => esc(String(v)))),
+        ),
+      );
+      pre.hidden = true;
+      raw = values.map((row) => row.join("\t")).join("\n");
+    }
+    if (id === "search") {
+      note(
+        `${d.files_scanned} files scanned · ${d.matches.length} matches${d.truncated ? " · Partial results" : ""}`,
+      );
+      rows(
+        ["File", "Line", "Column", "Snippet"],
+        d.matches.map((m) => [m.file, m.line, m.column, m.snippet]),
+      );
+    }
+    if (id === "manifest") {
+      note(`${d.files} files · ${d.bytes} bytes`);
+      if (d.results) {
+        note(
+          Object.entries(d.counts)
+            .map(([k, v]) => k + " " + v)
+            .join(" · "),
+        );
+        rows(
+          ["File", "Status"],
+          d.results.map((r) => [r.file, r.status]),
+        );
+      } else {
+        raw = d.manifest;
+        action("Use for verification", () => {
+          form.mode.value = "verify";
+          form.mode.onchange();
+          form.manifest.value = d.manifest;
+          form.manifest.focus();
+        });
+      }
+    }
+    if (id === "template")
+      note(
+        d.replaced_count +
+          " replaced" +
+          (d.missing_keys.length
+            ? " · Missing keys · " + d.missing_keys.join(", ")
+            : ""),
+      );
+    if (["ua", "ip-convert"].includes(id))
+      rows(
+        ["Property", "Value"],
+        Object.entries(d).map(([k, v]) => [k.replaceAll("_", " "), v]),
+      );
     if (id === "css")
       note(
         `${d.original_bytes} → ${d.output_bytes} bytes · ${d.savings_percent.toFixed(1)}% saved`,
@@ -506,8 +647,14 @@ IPv6     ${d.link_local}`;
     const seq = ++revision;
     const q = Object.fromEntries(new FormData(form));
     for (const field of form.querySelectorAll('input[type="number"]:enabled'))
-      if (["units", "math", "mock", "text-pdf"].includes(id))
+      if (["units", "math", "mock", "text-pdf", "search"].includes(id))
         q[field.name] = field.valueAsNumber;
+    if (id === "gitignore") {
+      q.presets = Object.keys(q);
+      for (const key of q.presets) delete q[key];
+    } else if (["nginx", "template", "search"].includes(id)) {
+      for (const box of boxes) q[box.name] = box.checked && !box.disabled;
+    }
     if (id === "regex-test")
       q.flags = boxes
         .filter((b) => b.checked)

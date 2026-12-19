@@ -1091,6 +1091,26 @@ body.pin-window {
   display: none;
 }
 
+.suite .presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  min-width: 0;
+  border: 0;
+  padding: 12px;
+  background: var(--surface-container-low);
+  border-radius: 20px;
+}
+.presets label {
+  padding-inline: 8px;
+  min-height: 48px;
+  border-radius: 24px;
+  cursor: pointer;
+}
+.presets label:hover,
+.presets label:has(:checked) {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
 .suite input[type="checkbox"] {
   width: 20px;
   height: 20px;

@@ -60,6 +60,21 @@ The Material Design 3 interface uses a navigation rail, tonal surfaces, pill ind
 
 Select the star in a workspace header to add or remove the current tool from **Home → Favorites**. Home also shows the six most recently opened tools. Both lists store only registered IDs in browser local storage. Inputs, filenames, JWTs and secrets stay out of these lists.
 
+## Local search and file verification
+
+- **System → File Search** searches each line for literal text or an RE2 pattern. Use a filename glob such as `*.go` and turn on **Ignore case** as needed. Results use one-based line numbers and byte columns. Hidden names are skipped by default. The search excludes `.git`, `node_modules`, symlinks and files containing a NUL in the first 4 KiB. Lower the limits under **Search limits** to scan fewer than 5,000 candidate files, 4 MiB per file or 500 matches. Partial results indicate a limit or read error.
+- **System → SHA256SUMS Manifest** hashes regular files, including hidden files, in a directory on the machine running Toolbench. Copy the generated lines or select **Use for verification**. To check an existing manifest, select **Verify** and paste it. Each row reports `OK`, `MISMATCH`, `MISSING` or `UNSAFE`. Use slash-separated relative paths. Absolute paths, traversal and symlinks are unsafe. Generation skips symlinks and rejects names containing backslashes, colons or line breaks. Limits are 5,000 files, 1 GiB of file content and 2 MiB of generated text.
+
+Both directory walks stop at 100,000 entries. Use a stable directory while scanning. The tools read files without writing a manifest to disk.
+
+## Offline generators and network tools
+
+- **Studio → .gitignore Generator** combines any of 12 language, operating system, container and editor presets. Shared patterns appear once under the first matching group.
+- **Studio → Nginx Config Generator** builds a reverse proxy, single-page app or static site. Proxy mode accepts a host and port such as `127.0.0.1:8080`. TLS assumes certificates under `/etc/letsencrypt/live/<domain>/`. Static and single-page sites use `/var/www/<domain>`. Review paths and run `nginx -t` before reloading.
+- **Studio → Template Expander** substitutes `{{user.name}}` from JSON or `${NAME}` from lines such as `NAME=Ada`. Substitution runs once, with no evaluation or shell access. Missing keys remain in the result unless **Require every key** is selected. Output is limited to 4 MiB.
+- **Analyze → User-Agent Parser** estimates the browser, rendering engine, OS, device type and architecture from common tokens. User-Agent strings can omit or misrepresent these details.
+- **System → IPv4/IPv6 Converter** accepts an address or an unsigned 32-bit decimal number. Inspect address scope, alternate representations and the reverse DNS name offline. The tool does not perform DNS lookups.
+
 ## Offline code, time and inspection tools
 
 - **Studio → JSON to Types** accepts a JSON sample, an optional root name (default `Root`) and a language. Select **All languages** to switch between Go structs, TypeScript interfaces, Rust structs with Serde derives and Python 3.10+ dataclasses. Object arrays combine fields across samples. Missing or null fields become optional, mixed numbers widen to floating point and empty arrays use a generic element type. Review inferred names and types against your schema.

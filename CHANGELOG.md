@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added bounded local File Search, SHA256SUMS generation and verification, and IPv4/IPv6 conversion in System.
+- Added offline .gitignore and Nginx generators and data-only template expansion in Studio.
+- Added offline User-Agent parsing in Analyze.
+
 - Added Animated GIF Maker, pixel cropping in Image Converter and multi-page Markdown or text export to PDF 1.4 in Studio.
 - Added HTML and SVG to JSX conversion, CSS formatting and minification, ten unit categories and expression, percentage and loan calculators.
 - Added slug, Lorem ipsum and JSON or CSV test data generation in Studio and Entity Extractor in Analyze.
