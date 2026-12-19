@@ -1,6 +1,11 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
+    // The current-thread Tokio runtime runs on the executable's main stack.
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg=/STACK:8388608");
+    }
+
     let version = Command::new(env::var_os("RUSTC").unwrap())
         .arg("--version")
         .output()

@@ -64,9 +64,9 @@ impl App {
             serde_json::json!({})
         };
         if is_vault {
-            self.vault_route(path, get, data, &parts.headers).await
+            Box::pin(self.vault_route(path, get, data, &parts.headers)).await
         } else {
-            reply(self.link_route(&path, data).await)
+            reply(Box::pin(self.link_route(&path, data)).await)
         }
     }
 }

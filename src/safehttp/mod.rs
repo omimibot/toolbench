@@ -204,7 +204,7 @@ pub async fn round_trip(
         .connect(name, stream)
         .await
         .map_err(|_| FAILED)?;
-    send(tls, req).await
+    send(Box::new(tls), req).await
 }
 #[derive(serde::Serialize)]
 pub struct Metadata {

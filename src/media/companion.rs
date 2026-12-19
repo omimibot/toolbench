@@ -119,7 +119,7 @@ async fn read(
     progress: Option<&AtomicUsize>,
 ) -> Result<Vec<u8>> {
     let mut out = vec![];
-    let mut buf = [0; 8192];
+    let mut buf = vec![0; 8192];
     loop {
         let n = pipe.read(&mut buf).await.map_err(|_| FAILED)?;
         if n == 0 {

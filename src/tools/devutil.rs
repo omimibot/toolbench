@@ -4,7 +4,7 @@ use ring::hmac;
 use subtle::ConstantTimeEq;
 pub(super) fn hash(q: &Query) -> Result<Value> {
     let mut r = q.open()?;
-    let mut buf = [0; 32768];
+    let mut buf = vec![0; 32768];
     let (mut md, mut sha, mut a, mut b, mut crc) = (
         md5::Md5::new(),
         sha1::Sha1::new(),

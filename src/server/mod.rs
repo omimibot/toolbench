@@ -42,18 +42,19 @@ impl App {
             return r;
         }
         let path = req.uri().path();
+        // Keep the largest route future out of every Hyper connection.
         // Exact power routes (including converters) precede the studio prefix.
         if let Some(route) = crate::tools::route(path) {
-            return self.power(req, deadline, route).await;
+            return Box::pin(self.power(req, deadline, route)).await;
         }
         if path.starts_with("/api/share/") {
-            return self.share(req, deadline).await;
+            return Box::pin(self.share(req, deadline)).await;
         }
         if path.starts_with("/api/convert/") || path.starts_with("/api/pin/") {
-            return self.studio(req, deadline).await;
+            return Box::pin(self.studio(req, deadline)).await;
         }
         if path.starts_with("/api/vault/") || path.starts_with("/api/links/") {
-            return self.handle_vault_or_links(req, deadline).await;
+            return Box::pin(self.handle_vault_or_links(req, deadline)).await;
         }
         let get = matches!(*req.method(), Method::GET | Method::HEAD);
         let asset = assets::WEB.iter().find(|a| a.route == path);
@@ -235,4 +236,15 @@ async fn connection(stream: tokio::net::TcpStream, app: Arc<App>, mut stop: watc
             let _ = conn.await;
         }
     }
+}
+
+#[test]
+fn server_futures_stay_small() {
+    // Infer the opaque future types without constructing a live Hyper body or socket.
+    fn check<A, B, C, F: std::future::Future>(name: &str, _: impl FnOnce(A, B, C) -> F) {
+        let bytes = size_of::<F>();
+        assert!(bytes <= 16 * 1024, "{name} future is {bytes} bytes");
+    }
+    check("request", App::handle);
+    check("connection", connection);
 }

@@ -23,9 +23,9 @@ use tokio::{
 pub(super) async fn run(path: &str, q: &Query) -> Result<Value> {
     match path {
         "probe" => probe(q).await,
-        "system/http-client" => timeout(Duration::from_secs(10), http(q)).await?,
+        "system/http-client" => timeout(Duration::from_secs(10), Box::pin(http(q))).await?,
         "system/dns" => dns(hostname(q)?).await,
-        _ => timeout(Duration::from_secs(8), tls(q)).await?,
+        _ => timeout(Duration::from_secs(8), Box::pin(tls(q))).await?,
     }
 }
 fn hostname(q: &Query) -> Result<&str> {

@@ -96,10 +96,10 @@ fn dct(block: &mut Block) {
     }
 }
 type Table = [(u32, u32); 256];
-fn tables() -> [Table; 4] {
+fn tables() -> Vec<Table> {
     let mut bytes = &HUFFMAN[..];
-    std::array::from_fn(|_| {
-        let mut table = [(0, 0); 256];
+    let mut tables = vec![[(0, 0); 256]; 4];
+    for table in &mut tables {
         let mut code = 0;
         let mut pos = 17;
         for bits in 1..=16 {
@@ -111,15 +111,15 @@ fn tables() -> [Table; 4] {
             code *= 2
         }
         bytes = &bytes[pos..];
-        table
-    })
+    }
+    tables
 }
 struct Encoder {
     bytes: Vec<u8>,
     bits: u32,
     len: u32,
     quant: [[u8; 64]; 2],
-    codes: [Table; 4],
+    codes: Vec<Table>,
     prev: [i64; 3],
 }
 impl Encoder {

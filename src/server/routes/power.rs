@@ -45,7 +45,7 @@ impl App {
                 return fail(400, json::INVALID);
             };
             drop(bytes);
-            return match route.request(&q).await {
+            return match Box::pin(route.request(&q)).await {
                 Ok(v) => json(200, v),
                 Err(e) => fail(400, &e.to_string()),
             };
