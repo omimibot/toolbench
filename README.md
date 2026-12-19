@@ -85,11 +85,21 @@ Select the star in a workspace header to add or remove the current tool from **H
 
 ### Studio conversions
 
+- **Animated GIF Maker** assembles 2–30 PNG, JPEG, BMP or GIF files in list order. Only the first frame of each GIF is used. Frames retain their aspect ratio and are centered on a black canvas without upscaling. Set a delay of 20–5000 ms (default 250, rounded to 10 ms) and a repeat count (zero loops forever). Each dimension defaults to a 640 px limit and can go up to 1280 px. Limits include 16 MiB per file, 64 MiB combined, a 512 MiB image processing budget and 25 million total output pixels. The `/api/convert/gif` endpoint accepts Base64 `frames`, `delay_ms`, `loop_count`, `max_width` and `max_height`. It returns `data_url` and `base64`.
+- **Image Converter** crops before resizing, flipping or rotating. Enter both crop dimensions in pixels (`crop_w`, `crop_h`). The offsets (`crop_x`, `crop_y`) start at zero in the upper left. The full rectangle must fit inside the source.
+- **Markdown / Text to PDF** creates a downloadable PDF 1.4 with A4 or Letter pages, margins in points and numbered footers. Markdown supports three heading levels, wrapped paragraphs, lists, fenced code and horizontal rules. Plain text keeps markup literal. The built-in fonts support printable ASCII and Latin-1 text. Unsupported characters may appear as `?`. Limits are 1 MiB of text and 500 pages.
+- **HTML / SVG to JSX** converts common React and SVG attributes, HTML void tags and inline styles. Use well-formed snippets and review the output before embedding it. The converter does not sanitize untrusted markup. **CSS Formatter** beautifies or minifies CSS while retaining comments and quoted strings, and compares UTF-8 byte counts.
+- **Unit Converter** shows the selected target and every equivalent in length, mass, temperature, area, volume, speed, time, angle, pressure or energy.
+- **Math, Percentage & Loan Calculator** evaluates expressions locally with a 4096-byte limit and bounded nesting. Try `sqrt(81) + max(2^3, sin(pi/2))`. Angles use radians and `%` means remainder. Percentage mode shows X% of Y, the change from X to Y and X as a percentage of Y. Loan mode estimates fixed monthly payments, total payments and interest for 1–1200 months at a constant annual rate, excluding fees.
+- **Slugifier & Mock Data Generator** turns titles into lowercase, hyphenated slugs, generates 1–20 Lorem ipsum paragraphs or creates 1–200 JSON or CSV records with UUIDs, example.com emails and UTC timestamps.
+
 - **XML Formatter & Validator** formats, minifies or checks XML using Go’s XML decoder. It reports element and attribute counts and the decoder’s line and byte column on failure. Mixed content and namespace prefixes are preserved. Validation checks well-formedness without fetching schemas or external entities.
 - **.env Diff & Redactor** compares one assignment per line, with optional quotes and an `export` prefix. The last duplicate wins. Missing, added and changed keys are relative to the original file. Copy the combined `.env.example` with every value masked, including secrets with unexpected names.
 - **Docker Run to Compose** accepts a command directly or through Home → Smart Paste. It parses quoted arguments without running Docker or expanding shell variables. Check unmapped flag warnings, image and command arguments before using the YAML. Environment values and other credentials remain visible.
 
 ### Other developer tools
+
+**Analyze → Entity Extractor** groups unique emails, URLs, IPv4 and IPv6 addresses, hashtags, mentions and phone-like strings with counts. Phone matches are approximate. Review the results before using them to redact logs.
 
 **Analyze** decodes PEM certificate chains and certificate signing requests. Inspect SANs, key details and fingerprints locally. Issuer, serial and validity apply only to issued certificates. Decoding does not establish trust. **Regex Tester** uses Go’s RE2 syntax with `i`, `m` and `s` flags. It shows byte offsets and previews replacements such as `$1` or `$name` for the first 500 matches. **Check ReDoS** sends the pattern to the existing checker.
 

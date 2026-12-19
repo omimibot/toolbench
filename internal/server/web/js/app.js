@@ -163,7 +163,8 @@ function render() {
   const view =
     workspace.id === "share"
       ? share
-      : workspace.id === "studio" && ["image", "pdf", "pin"].includes(tool.id)
+      : workspace.id === "studio" &&
+          ["image", "pdf", "pin", "gif"].includes(tool.id)
         ? studio
         : workspace.id === "links"
           ? links

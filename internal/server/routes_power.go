@@ -8,6 +8,13 @@ import (
 )
 
 func registerPower(mux *http.ServeMux) {
+	postTool(mux, "convert/jsx", tools.JSX)
+	postTool(mux, "convert/css", tools.CSS)
+	postTool(mux, "dev/math", tools.Math)
+	postTool(mux, "dev/units", tools.Units)
+	mux.HandleFunc("GET /api/dev/units", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, tools.UnitNames()) })
+	postTool(mux, "dev/mock", tools.Mock)
+	postTool(mux, "analyze/entities", tools.Entities)
 	postTool(mux, "dev/json-types", tools.JSONTypes)
 	postToolLimit(mux, "analyze/protobuf", 8<<20, tools.Protobuf)
 	postTool(mux, "system/mac", tools.MACAddress)

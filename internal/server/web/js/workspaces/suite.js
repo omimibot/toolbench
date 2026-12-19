@@ -35,7 +35,64 @@ const languages = {
   rust: "Rust",
   python: "Python",
 };
+const numeric = (name, label, value, min = "", max = "", step = "any") =>
+  `<label>${label}<input name="${name}" type="number" required min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const definitions = {
+  "text-pdf": [
+    "convert/text-pdf",
+    select("Document format", "mode", {
+      markdown: "Markdown",
+      text: "Plain text",
+    }) +
+      area("Document") +
+      select("Paper", "page_size", { a4: "A4", letter: "Letter" }) +
+      numeric("margin_pt", "Margin (pt)", 48, 0, 144, 1) +
+      "<small>Built-in fonts support Western European text. Other characters become question marks.</small>",
+    "Download PDF",
+  ],
+  jsx: [
+    "convert/jsx",
+    area("HTML or SVG") +
+      "<small>Review generated JSX before use. Conversion does not sanitize markup.</small>",
+    "Convert to JSX",
+  ],
+  css: [
+    "convert/css",
+    select("Format", "mode", { beautify: "Beautify", minify: "Minify" }) +
+      area("CSS"),
+    "Format CSS",
+  ],
+  entities: ["analyze/entities", area("Text or logs"), "Extract entities"],
+  units: [
+    "dev/units",
+    select("Category", "category", {}) +
+      numeric("value", "Value", 1) +
+      '<div class="field-grid">' +
+      select("From", "from", {}) +
+      select("To", "to", {}) +
+      "</div>",
+    "Convert",
+  ],
+  math: [
+    "dev/math",
+    select("Calculation", "mode", {
+      expr: "Expression",
+      percent: "Percentage",
+      loan: "Loan",
+    }) +
+      `<div class="stack" data-mode="expr"><label>Expression<input name="input" placeholder="sqrt(81) + 2^3"></label><small>Angles in radians · pi, e, sin, cos, tan, sqrt, log10, ln, abs, floor, ceil, round, min, max</small></div><div class="field-grid" data-mode="percent">${numeric("x", "X · starting value", 20) + numeric("y", "Y · ending value", 80)}</div><div class="stack" data-mode="loan">${numeric("principal", "Principal", 10000, 0.01) + numeric("annual_rate", "Annual interest (%)", 5, 0) + numeric("months", "Term (months)", 36, 1, 1200, 1)}</div>`,
+    "Calculate",
+  ],
+  mock: [
+    "dev/mock",
+    select("Generate", "mode", {
+      slug: "URL slug",
+      lorem: "Lorem ipsum",
+      dataset: "Mock dataset",
+    }) +
+      `<div data-mode="slug">${area("Title or text")}</div><div data-mode="lorem">${numeric("count", "Paragraphs", 3, 1, 20, 1)}</div><div class="stack" data-mode="dataset">${numeric("count", "Records", 10, 1, 200, 1) + select("Format", "format", { json: "JSON", csv: "CSV" })}</div>`,
+    "Generate",
+  ],
   "json-types": [
     "dev/json-types",
     area("JSON sample") +
@@ -153,9 +210,43 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
   const form = el.querySelector("form"),
     result = el.querySelector("#result"),
     boxes = [...form.querySelectorAll("[type=checkbox]")];
-  let revision = 0,
+  let documentURL,
+    revision = 0,
     timer,
     language = 0;
+  if (id === "math" || id === "mock") {
+    const sync = () => {
+      for (const panel of form.querySelectorAll("[data-mode]")) {
+        panel.hidden = panel.dataset.mode !== form.mode.value;
+        for (const control of panel.querySelectorAll("input,textarea,select"))
+          control.disabled = panel.hidden;
+      }
+    };
+    form.mode.onchange = sync;
+    sync();
+  }
+  if (id === "units") {
+    const { category, from, to } = form.elements;
+    const fill = (list, items) =>
+      list.replaceChildren(...items.map((x) => new Option(x, x)));
+    form.querySelector("button").disabled = true;
+    api(path)
+      .then((names) => {
+        fill(category, Object.keys(names));
+        category.value = "length";
+        category.onchange = () => {
+          const units = names[category.value];
+          fill(from, units);
+          fill(to, units);
+          to.selectedIndex = 1;
+        };
+        category.onchange();
+        from.value = "m";
+        to.value = "ft";
+        form.querySelector("button").disabled = false;
+      })
+      .catch((e) => (result.textContent = e.message));
+  }
   if (form.base) form.base.value = "10";
   if (id === "classic")
     form.algorithm.onchange = () => {
@@ -167,7 +258,7 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       jump("analyze", "regex-redos", form.pattern.value);
   if (id === "mac")
     form.querySelector(".tonal").onclick = () => run(false, true);
-  function draw(d) {
+  function draw(d, q) {
     let raw = d.output ?? JSON.stringify(d.blocks, null, 2);
     result.innerHTML = `<div class="between"><h2>${id === "markdown" ? "Preview" : "Result"}</h2><button class="icon" title="Copy result">${icon("copy")}</button></div><div class="stack detail"></div><pre></pre>`;
     const detail = result.querySelector(".detail"),
@@ -183,6 +274,50 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       button.textContent = label;
       button.onclick = fn;
       detail.append(button);
+    }
+    if (id === "css")
+      note(
+        `${d.original_bytes} → ${d.output_bytes} bytes · ${d.savings_percent.toFixed(1)}% saved`,
+      );
+    if (id === "entities")
+      raw = Object.entries(d.entities)
+        .map(
+          ([k, v]) =>
+            k.toUpperCase() + " (" + d.counts[k] + ")\n" + v.join("\n"),
+        )
+        .join("\n\n");
+    if (id === "units") {
+      const display = (v) => Number(v.toPrecision(12));
+      const heading = document.createElement("h2");
+      heading.textContent = display(d.result) + " " + q.to;
+      detail.append(heading);
+      raw = Object.entries(d.values)
+        .map(([unit, value]) => display(value) + " " + unit)
+        .join("\n");
+    }
+    if (id === "math") {
+      const labels = {
+        monthly_payment: "Monthly payment",
+        total_payment: "Total payment",
+        total_interest: "Total interest",
+        percent_of: "X% of Y",
+        change_percent: "Change from X to Y (%)",
+        ratio_percent: "X as % of Y",
+        result: "Result",
+      };
+      raw = Object.entries(labels)
+        .filter(([k]) => k in d)
+        .map(
+          ([k, label]) =>
+            label +
+            "   " +
+            (d[k] === null
+              ? "Undefined"
+              : q.mode === "loan"
+                ? d[k].toFixed(2)
+                : Number(d[k].toPrecision(14))),
+        )
+        .join("\n");
     }
     if (id === "hex") {
       note(`${d.size} bytes · Offset ${d.offset}`);
@@ -370,6 +505,9 @@ IPv6     ${d.link_local}`;
     clearTimeout(timer);
     const seq = ++revision;
     const q = Object.fromEntries(new FormData(form));
+    for (const field of form.querySelectorAll('input[type="number"]:enabled'))
+      if (["units", "math", "mock", "text-pdf"].includes(id))
+        q[field.name] = field.valueAsNumber;
     if (id === "regex-test")
       q.flags = boxes
         .filter((b) => b.checked)
@@ -407,7 +545,20 @@ IPv6     ${d.link_local}`;
       const data = await api(path, q);
       if (seq !== revision || signal.aborted) return;
       if (fromGrid) form.input.value = data.octal;
-      draw(data);
+      if (id === "text-pdf") {
+        const a = document.createElement("a");
+        if (documentURL) URL.revokeObjectURL(documentURL);
+        documentURL = URL.createObjectURL(data);
+        a.href = documentURL;
+        a.download = "document.pdf";
+        a.className = "tonal";
+        a.textContent = "Download PDF again";
+        result.replaceChildren(a);
+        a.click();
+
+        return;
+      }
+      draw(data, q);
     } catch (e) {
       if (seq === revision && !signal.aborted) result.textContent = e.message;
     }
@@ -429,7 +580,10 @@ IPv6     ${d.link_local}`;
       timer = setTimeout(() => run(), 220);
     }
   };
-  signal.addEventListener("abort", () => clearTimeout(timer));
+  signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    if (documentURL) URL.revokeObjectURL(documentURL);
+  });
   if (id === "chmod") run();
   return true;
 }

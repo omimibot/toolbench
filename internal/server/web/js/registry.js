@@ -63,6 +63,13 @@ export const workspaces = [
       { id: "json-query", label: "JSONPath Query" },
       { id: "json-diff", label: "Structural JSON Diff" },
       { id: "calc", label: "Bytes, Bitwise & IEEE-754" },
+      { id: "gif", label: "Animated GIF Maker" },
+      { id: "text-pdf", label: "Markdown / Text to PDF" },
+      { id: "jsx", label: "HTML / SVG to JSX" },
+      { id: "css", label: "CSS Formatter" },
+      { id: "units", label: "Unit Converter" },
+      { id: "math", label: "Math, Percentage & Loan Calculator" },
+      { id: "mock", label: "Slugifier & Mock Data Generator" },
       { id: "image", label: "Image Converter" },
       { id: "pdf", label: "Images to PDF" },
       { id: "pdf-inspect", label: "PDF Inspector" },
@@ -110,6 +117,7 @@ export const workspaces = [
     label: "Analyze",
     icon: "analyze",
     tools: [
+      { id: "entities", label: "Entity Extractor" },
       {
         id: "recipe",
         label: "Recipe",

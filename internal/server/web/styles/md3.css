@@ -1019,6 +1019,7 @@ summary {
   color: var(--primary);
   padding: 0 10px;
 }
+.studio .gif-preview,
 .studio .single img,
 .studio canvas,
 .pin-window canvas {
@@ -1177,3 +1178,4 @@ form label[hidden] {
   cursor: pointer;
   padding-block: 12px;
 }
+.suite [data-mode][hidden] { display: none; }

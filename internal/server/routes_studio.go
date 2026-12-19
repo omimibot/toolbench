@@ -31,6 +31,38 @@ func registerStudio(mux *http.ServeMux) {
 			run(w, r)
 		})
 	}
+	heavy("convert/gif", 90<<20, func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Frames imageList
+			convert.GIFOptions
+		}
+		q.GIFOptions = convert.GIFOptions{Delay: 250, Width: 640, Height: 640}
+		if !studioJSON(w, r, &q) {
+			return
+		}
+		b, err := convert.AnimatedGIF(q.Frames, q.GIFOptions)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"data_url":"data:image/gif;base64,`)
+		writeImageData(w, b)
+	})
+	heavy("convert/text-pdf", 2<<20, func(w http.ResponseWriter, r *http.Request) {
+		q := pdf.Document{Margin: 48}
+		if !studioJSON(w, r, &q) {
+			return
+		}
+		b, err := pdf.TextPDF(q)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="document.pdf"`)
+		w.Write(b)
+	})
 	heavy("convert/pdf-inspect", 44<<20, func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Path string
@@ -116,13 +148,7 @@ func registerStudio(mux *http.ServeMux) {
 			// Stream both fields to avoid buffering multiple copies of large exports.
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(w, `{"width":%d,"height":%d,"byte_delta":%d,"data_url":"data:image/%s;base64,`, m.Rect.Dx(), m.Rect.Dy(), len(b)-len(req.Image), req.Format)
-			for _, end := range []string{`","base64":"`, `"}`} {
-				enc := base64.NewEncoder(base64.StdEncoding, w)
-				if _, err := enc.Write(b); err != nil || enc.Close() != nil {
-					return
-				}
-				io.WriteString(w, end)
-			}
+			writeImageData(w, b)
 		})
 	}
 }
@@ -164,4 +190,14 @@ func (images *imageList) UnmarshalJSON(data []byte) error {
 	}
 	_, err = d.Token()
 	return err
+}
+
+func writeImageData(w http.ResponseWriter, b []byte) {
+	for _, end := range []string{`","base64":"`, `"}`} {
+		enc := base64.NewEncoder(base64.StdEncoding, w)
+		if _, err := enc.Write(b); err != nil || enc.Close() != nil {
+			return
+		}
+		io.WriteString(w, end)
+	}
 }

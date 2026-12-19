@@ -79,13 +79,16 @@ func Stitch(images [][]byte, o Options) ([]byte, error) {
 			return nil, e
 		}
 	}
+	return w.finish(), nil
+}
+func (w *writer) finish() []byte {
 	start := w.count
 	w.print("xref\n0 %d\n0000000000 65535 f \n", len(w.offsets))
 	for _, off := range w.offsets[1:] {
 		w.print("%010d 00000 n \n", off)
 	}
 	w.print("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(w.offsets), start)
-	return w.buf.Bytes(), nil
+	return w.buf.Bytes()
 }
 
 func (w *writer) next() int { w.offsets = append(w.offsets, 0); return len(w.offsets) - 1 }

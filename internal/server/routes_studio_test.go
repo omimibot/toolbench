@@ -1,8 +1,10 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"image"
+	"image/gif"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -55,12 +57,16 @@ func TestStudioSlots(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); h.ServeHTTP(httptest.NewRecorder(), r) }()
 	<-entered
-	busy := request(h, "POST", "/api/convert/pdf", host, "", key, "{}")
+	for _, path := range []string{"pdf", "gif", "text-pdf"} {
+		if busy := request(h, "POST", "/api/convert/"+path, host, "", key, "{}"); busy.Code != 429 {
+			t.Error(path, busy.Code)
+		}
+	}
 	small := request(h, "POST", "/api/dev/json", host, "", key, `{"input":"{}","mode":"format"}`)
 	close(release)
 	<-done
-	if busy.Code != 429 || small.Code != 200 {
-		t.Fatal(busy.Code, small.Code)
+	if small.Code != 200 {
+		t.Fatal(small.Code)
 	}
 }
 
@@ -89,5 +95,24 @@ func TestPDFInspectionSources(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"path": path})
 	if w := request(h, "POST", "/api/convert/pdf-inspect", host, "", token, string(body)); w.Code != 400 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestAnimationResponse(t *testing.T) {
+	h := New(host)
+	key := session(t, h)
+	b, _ := convert.Encode(image.NewNRGBA(image.Rect(0, 0, 2, 3)), "png", 90)
+	body, _ := json.Marshal(map[string]any{"frames": [][]byte{b, b}})
+	resp := request(h, "POST", "/api/convert/gif", host, "", key, string(body))
+	var result struct {
+		URL    string `json:"data_url"`
+		Base64 string
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil || result.URL != "data:image/gif;base64,"+result.Base64 {
+		t.Fatal(err, resp.Body.String())
+	}
+	g, err := gif.DecodeAll(base64.NewDecoder(base64.StdEncoding, strings.NewReader(result.Base64)))
+	if err != nil || g.LoopCount != 0 || len(g.Delay) != 2 || g.Delay[0] != 25 {
+		t.Fatal(err, g)
 	}
 }

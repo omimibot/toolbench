@@ -25,50 +25,61 @@ function download(href, name) {
   link.click();
 }
 export function mount(root, { tool, api, signal }) {
-  const pdf = tool.id === "pdf",
+  const gif = tool.id === "gif",
+    batchMode = gif || tool.id === "pdf",
+    limit = gif ? 30 : 50,
     pin = tool.id === "pin";
   const $ = (s) => root.querySelector(s);
   const quality = number("quality", "JPEG quality", 1, 100, 90);
   const rotation = select("rotate", "Rotate clockwise", "0 90 180 270");
   root.innerHTML = `<section class="studio">
  <article><h2>${tool.label}</h2>
- <div class="drop"><label class="file tonal">${icon("upload")}${pdf ? "Add images" : "Choose image"}<input type="file" accept="image/png,image/jpeg,image/gif,image/bmp" ${pdf ? "multiple" : ""}></label>
- <p>Drop ${pdf ? "up to 50 images" : "an image"} here${pin ? " or paste with Ctrl + V" : ""}</p>
+ <div class="drop"><label class="file tonal">${icon("upload")}${batchMode ? "Add images" : "Choose image"}<input type="file" accept="image/png,image/jpeg,image/gif,image/bmp" ${batchMode ? "multiple" : ""}></label>
+ <p>Drop ${batchMode ? `up to ${limit} images` : "an image"} here${pin ? " or paste with Ctrl + V" : ""}</p>
  <small>PNG · JPEG · GIF · BMP &nbsp; / &nbsp; 16 MiB each</small></div>
  <div class="preview"></div></article>
- <article><h2>${pin ? "Floating window" : pdf ? "Page layout" : "Export settings"}</h2>
+ <article><h2>${pin ? "Floating window" : gif ? "Animation settings" : batchMode ? "Page layout" : "Export settings"}</h2>
  <form><div class="options">${
-   pdf
-     ? select("page_size", "Page size", "auto a4 letter") +
-       select("orientation", "Orientation", "auto portrait landscape") +
-       number("margin_pt", "Margin (pt)", 0, 72, 0) +
-       select("fit_mode", "Fit", "contain fill") +
-       quality +
-       check("strip_metadata", "Strip metadata", true)
-     : pin
-       ? range("zoom", "Zoom", 25, 300) +
-         range("opacity", "Opacity", 20, 100) +
-         rotation
-       : select("format", "Format", "png jpeg gif bmp") +
-         '<label>Watermark text<input name="watermark_text" maxlength="128" placeholder="Optional · printable ASCII"></label>' +
-         select(
-           "watermark_pos",
-           "Watermark position",
-           "bottom-right center tiled",
-         ) +
-         number("watermark_opacity", "Watermark opacity (%)", 10, 100, 60) +
+   gif
+     ? number("delay_ms", "Frame delay (ms)", 20, 5000, 250) +
+       number("loop_count", "Repeats · 0 for infinite", 0, 65535, 0) +
+       number("max_width", "Maximum width (px)", 1, 1280, 640) +
+       number("max_height", "Maximum height (px)", 1, 1280, 640)
+     : batchMode
+       ? select("page_size", "Page size", "auto a4 letter") +
+         select("orientation", "Orientation", "auto portrait landscape") +
+         number("margin_pt", "Margin (pt)", 0, 72, 0) +
+         select("fit_mode", "Fit", "contain fill") +
          quality +
-         number("width", "Width (px)", 1, 8192) +
-         number("height", "Height (px)", 1, 8192) +
-         rotation +
-         check("preserve_aspect", "Keep aspect ratio", true) +
-         check("flip_horizontal", "Flip horizontally") +
-         check("flip_vertical", "Flip vertically") +
-         check("grayscale", "Grayscale")
+         check("strip_metadata", "Strip metadata", true)
+       : pin
+         ? range("zoom", "Zoom", 25, 300) +
+           range("opacity", "Opacity", 20, 100) +
+           rotation
+         : select("format", "Format", "png jpeg gif bmp") +
+           '<label>Watermark text<input name="watermark_text" maxlength="128" placeholder="Optional · printable ASCII"></label>' +
+           select(
+             "watermark_pos",
+             "Watermark position",
+             "bottom-right center tiled",
+           ) +
+           number("watermark_opacity", "Watermark opacity (%)", 10, 100, 60) +
+           quality +
+           number("crop_x", "Crop left (px)", 0, 8191) +
+           number("crop_y", "Crop top (px)", 0, 8191) +
+           number("crop_w", "Crop width (px)", 1, 8192) +
+           number("crop_h", "Crop height (px)", 1, 8192) +
+           number("width", "Width (px)", 1, 8192) +
+           number("height", "Height (px)", 1, 8192) +
+           rotation +
+           check("preserve_aspect", "Keep aspect ratio", true) +
+           check("flip_horizontal", "Flip horizontally") +
+           check("flip_vertical", "Flip vertically") +
+           check("grayscale", "Grayscale")
  }</div>
- <p>${pin ? "Drag a native pin to move it. Scroll to zoom and press Esc to close." : pdf ? "Pages follow the list order. Fill crops to the margins." : "Leave dimensions blank for original size. Re-encoding removes metadata."}</p>
+ <p>${pin ? "Drag a native pin to move it. Scroll to zoom and press Esc to close." : gif ? "Add 2–30 frames in order. Delays round to 10 ms." : batchMode ? "Pages follow the list order. Fill crops to the margins." : "Crop from the top left before resizing. Set both crop dimensions or leave them blank. Re-encoding removes metadata."}</p>
  <div class="row">${pin ? '<button class="tonal" type="button" id="pip">Browser Picture-in-Picture</button>' : ""}
- <button class="primary" type="submit" disabled>${pin ? "Native OS Always-on-Top" : pdf ? "Download PDF" : "Convert & download"}</button></div>
+ <button class="primary" type="submit" disabled>${pin ? "Native OS Always-on-Top" : gif ? "Download GIF" : batchMode ? "Download PDF" : "Convert & download"}</button></div>
  <p role="status"></p></form><div class="result"></div></article></section>`;
   const preview = $(".preview"),
     form = $("form"),
@@ -110,10 +121,10 @@ export function mount(root, { tool, api, signal }) {
       ctx.drawImage(img, -img.width / 2, -img.height / 2);
     }
   }
-  function render() {
+  function render(keepResult = false) {
     preview.replaceChildren();
-    result.replaceChildren();
-    submit.disabled = busy || !items.length || (pin && !native);
+    if (!keepResult) result.replaceChildren();
+    submit.disabled = busy || items.length < (gif ? 2 : 1) || (pin && !native);
     if (pin) {
       $("#pip").disabled = !items.length;
       if (items.length) {
@@ -126,10 +137,10 @@ export function mount(root, { tool, api, signal }) {
     items.forEach(({ img, file }, i) => {
       const line = document.createElement("div"),
         name = document.createElement("span");
-      line.className = pdf ? "page row" : "single";
+      line.className = batchMode ? "page row" : "single";
       name.textContent = `${file.name} · ${img.naturalWidth} × ${img.naturalHeight} · ${fmt(file.size)}`;
       line.append(img, name);
-      if (pdf)
+      if (batchMode)
         for (const [label, d] of [
           ["Move up", -1],
           ["Move down", 1],
@@ -154,17 +165,17 @@ export function mount(root, { tool, api, signal }) {
     busy = true;
     render();
     try {
-      const batch = Array.from(files).slice(0, pdf ? 51 : 1);
+      const batch = Array.from(files).slice(0, batchMode ? limit + 1 : 1);
       if (
-        pdf &&
-        (batch.length + items.length > 50 ||
+        batchMode &&
+        (batch.length + items.length > limit ||
           [...items.map((i) => i.file), ...batch].reduce(
             (n, f) => n + f.size,
             0,
           ) >
             64 * 1024 * 1024)
       )
-        throw Error("Choose up to 50 images totaling 64 MiB");
+        throw Error(`Choose up to ${limit} images totaling 64 MiB`);
       for (const file of batch) {
         if (file.size > 16 * 1024 * 1024) throw Error("Image exceeds 16 MiB");
         const img = new Image();
@@ -188,7 +199,8 @@ export function mount(root, { tool, api, signal }) {
           URL.revokeObjectURL(img.src);
           return;
         }
-        if (!pdf && items.length) URL.revokeObjectURL(items.pop().img.src);
+        if (!batchMode && items.length)
+          URL.revokeObjectURL(items.pop().img.src);
         items.push({ file, img });
       }
     } catch (e) {
@@ -256,7 +268,17 @@ export function mount(root, { tool, api, signal }) {
         if (["number", "range"].includes(el.type) || el.name === "rotate")
           data[el.name] = Number(el.value);
       }
-      if (pdf) {
+      if (gif) {
+        data.frames = await Promise.all(items.map((i) => read(i.file)));
+        const r = await api("convert/gif", data);
+        download(r.data_url, "animation.gif");
+        status.textContent = "GIF ready · " + items.length + " frames";
+        const preview = new Image();
+        preview.alt = "Animated GIF preview";
+        preview.src = r.data_url;
+        preview.className = "gif-preview";
+        result.append(preview);
+      } else if (batchMode) {
         data.images = await Promise.all(items.map((i) => read(i.file)));
         const url = URL.createObjectURL(await api("convert/pdf", data));
         download(url, "studio.pdf");
@@ -290,8 +312,8 @@ export function mount(root, { tool, api, signal }) {
       status.textContent = e.message;
     } finally {
       busy = false;
-      if (pdf) render();
-      submit.disabled = !items.length || (pin && !native);
+      if (batchMode) render(true);
+      submit.disabled = items.length < (gif ? 2 : 1) || (pin && !native);
     }
   };
   return {

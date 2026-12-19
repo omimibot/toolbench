@@ -37,6 +37,11 @@ func Inspect(b []byte) (image.Config, string, error) {
 }
 
 type Options struct {
+	CropX int `json:"crop_x"`
+	CropY int `json:"crop_y"`
+	CropW int `json:"crop_w"`
+	CropH int `json:"crop_h"`
+
 	WatermarkText         string `json:"watermark_text"`
 	WatermarkPos          string `json:"watermark_pos"`
 	WatermarkOpacity      int    `json:"watermark_opacity"`
@@ -48,6 +53,12 @@ type Options struct {
 }
 
 func (o Options) Size(c image.Config) (int, int, error) {
+	if o.CropX != 0 || o.CropY != 0 || o.CropW != 0 || o.CropH != 0 {
+		if o.CropX < 0 || o.CropY < 0 || o.CropW <= 0 || o.CropH <= 0 || o.CropX > c.Width-o.CropW || o.CropY > c.Height-o.CropH {
+			return 0, 0, errors.New("crop must be a positive rectangle inside the image")
+		}
+		c.Width, c.Height = o.CropW, o.CropH
+	}
 	w, h := o.Width, o.Height
 	if w < 0 || h < 0 || w > 8192 || h > 8192 || o.Rotate < 0 || o.Rotate > 270 || o.Rotate%90 != 0 || !valid(c.Width, c.Height) {
 		return 0, 0, errors.New("invalid dimensions or rotation")
@@ -100,8 +111,11 @@ func Decode(data []byte, o Options) (*image.NRGBA, error) {
 	if e != nil {
 		return nil, e
 	}
+	if o.CropW > 0 {
+		c.Width, c.Height = o.CropW, o.CropH
+	}
 	m := image.NewNRGBA(image.Rect(0, 0, c.Width, c.Height))
-	draw.Draw(m, m.Rect, src, image.Point{}, draw.Src)
+	draw.Draw(m, m.Rect, src, image.Pt(o.CropX, o.CropY), draw.Src)
 	if w == c.Width && h == c.Height && !o.Horizontal && !o.Vertical && !o.Grayscale && o.Rotate == 0 {
 		return m, watermark(m, o)
 	}
