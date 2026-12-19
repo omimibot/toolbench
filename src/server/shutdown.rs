@@ -49,15 +49,20 @@ impl Clock {
 }
 pub struct Timed {
     stream: TcpStream,
+    idle_limit: Duration,
     clock: Clock,
     timer: Pin<Box<Sleep>>,
 }
 impl Timed {
     pub fn new(stream: TcpStream) -> (Self, Clock) {
+        Self::with_idle_limit(stream, Duration::from_secs(60))
+    }
+    pub fn with_idle_limit(stream: TcpStream, idle_limit: Duration) -> (Self, Clock) {
         let clock = Clock(Arc::new(Mutex::new(Phase::Header(Instant::now()))));
         (
             Self {
                 stream,
+                idle_limit,
                 clock: clock.clone(),
                 timer: Box::pin(tokio::time::sleep(Duration::ZERO)),
             },
@@ -74,7 +79,7 @@ impl AsyncRead for Timed {
         let phase = *self.clock.0.lock().unwrap();
         let deadline = match phase {
             Phase::Header(t) => Some(t + Duration::from_secs(5)),
-            Phase::Idle(t) => Some(t + Duration::from_secs(60)),
+            Phase::Idle(t) => Some(t + self.idle_limit),
             Phase::Serving => None,
         };
         if let Some(t) = deadline {

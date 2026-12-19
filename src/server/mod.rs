@@ -1,9 +1,10 @@
 pub mod assets;
 mod json;
 mod middleware;
+pub(crate) mod range;
 mod response;
 mod routes;
-mod shutdown;
+pub(crate) mod shutdown;
 use crate::{
     memory::{CleanRequest, Manager},
     platform,
@@ -21,6 +22,8 @@ use tokio::{
 };
 
 struct App {
+    share: crate::lanshare::Manager,
+    studio: Arc<Semaphore>,
     vault: Arc<std::sync::Mutex<crate::vault::Manager>>,
     media: Arc<crate::media::Manager>,
     link_slots: Semaphore,
@@ -38,6 +41,12 @@ impl App {
             return r;
         }
         let path = req.uri().path();
+        if path.starts_with("/api/share/") {
+            return self.share(req, deadline).await;
+        }
+        if path.starts_with("/api/convert/") || path.starts_with("/api/pin/") {
+            return self.studio(req, deadline).await;
+        }
         if path.starts_with("/api/vault/") || path.starts_with("/api/links/") {
             return self.handle_vault_or_links(req, deadline).await;
         }
@@ -156,6 +165,8 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
     });
     let monitor = tokio::spawn(manager.clone().monitor());
     let app = Arc::new(App {
+        share: Default::default(),
+        studio: Arc::new(Semaphore::new(1)),
         vault,
         media,
         link_slots: Semaphore::new(4),
@@ -181,6 +192,7 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
     drop(listener);
     monitor.abort();
     expiry.abort();
+    app.share.stop(true).await;
     app.media.close().await;
     app.vault.lock().unwrap().close();
     let _ = stop.send(true);

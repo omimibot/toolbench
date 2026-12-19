@@ -1,11 +1,12 @@
 use http_body_util::Full;
+use http_body_util::{combinators::BoxBody, BodyExt};
 use hyper::{body::Bytes, Response};
-pub type Reply = Response<Full<Bytes>>;
+pub type Reply = Response<BoxBody<Bytes, std::convert::Infallible>>;
 pub fn send(status: u16, mime: &str, data: impl Into<Bytes>) -> Reply {
     Response::builder()
         .status(status)
         .header("Content-Type", mime)
-        .body(Full::new(data.into()))
+        .body(Full::new(data.into()).boxed())
         .unwrap()
 }
 pub fn json(status: u16, v: serde_json::Value) -> Reply {

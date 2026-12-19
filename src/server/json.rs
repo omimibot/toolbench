@@ -31,7 +31,14 @@ pub fn decode(bytes: &[u8]) -> Option<Value> {
 pub async fn read(body: Incoming, deadline: Instant) -> Option<Value> {
     limited(body, deadline, LIMIT).await
 }
-pub async fn limited(mut body: Incoming, deadline: Instant, limit: usize) -> Option<Value> {
+pub async fn limited(body: Incoming, deadline: Instant, limit: usize) -> Option<Value> {
+    decode(&bytes(body, deadline, limit).await?)
+}
+pub async fn bytes(
+    mut body: Incoming,
+    deadline: Instant,
+    limit: usize,
+) -> Option<zeroize::Zeroizing<Vec<u8>>> {
     timeout_at(deadline, async {
         let mut buf = zeroize::Zeroizing::new(Vec::new());
         while let Some(frame) = body.frame().await {
@@ -42,7 +49,7 @@ pub async fn limited(mut body: Incoming, deadline: Instant, limit: usize) -> Opt
                 buf.extend_from_slice(&data)
             }
         }
-        decode(&buf)
+        Some(buf)
     })
     .await
     .ok()

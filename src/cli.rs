@@ -5,7 +5,6 @@ use crate::{
 };
 use std::{
     env,
-    io::{Read, Write},
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -142,9 +141,9 @@ fn launch(url: &str, app: bool) -> std::io::Result<()> {
         _ => start("xdg-open", &[url]),
     }
 }
-fn tkinter() -> bool {
+pub(crate) fn tkinter(script: &str) -> bool {
     let Ok(mut child) = Command::new("python3")
-        .args(["-I", "-c", "import tkinter"])
+        .args(["-I", "-c", script])
         .stderr(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
@@ -190,85 +189,13 @@ fn doctor() {
     }
     println!(
         "tkinter {}",
-        if tkinter() {
+        if tkinter("import tkinter") {
             "available"
         } else {
             "unavailable"
         }
     );
     println!("Memory telemetry\n{}", crate::memory::telemetry())
-}
-fn pin(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
-    let invalid = || std::io::Error::other("invalid controlled pin path or opacity");
-    let dir = path.parent().ok_or_else(invalid)?;
-    if !(20..=100).contains(&opacity)
-        || dir.parent() != Some(env::temp_dir().as_path())
-        || !dir
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("toolbench-pin-"))
-        || path != dir.join("image.png")
-        || !dir.symlink_metadata().is_ok_and(|m| m.is_dir())
-        || !path.symlink_metadata().is_ok_and(|m| m.is_file())
-    {
-        return Err(invalid());
-    }
-    let mut file = std::fs::OpenOptions::new();
-    file.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        file.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = file.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(invalid());
-    }
-    let mut data = vec![];
-    file.take((16 << 20) + 1).read_to_end(&mut data)?;
-    if data.len() > 16 << 20
-        || data.len() < 33
-        || !data.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-    {
-        return Err(invalid());
-    }
-    let w = u32::from_be_bytes(data[16..20].try_into().unwrap());
-    let h = u32::from_be_bytes(data[20..24].try_into().unwrap());
-    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) || w * h > 25_000_000 {
-        return Err(invalid());
-    }
-    #[cfg(not(windows))]
-    let mut cmd = {
-        let mut cmd = Command::new("python3");
-        cmd.args([
-            "-I",
-            "-c",
-            include_str!("pin.py"),
-            &opacity.to_string(),
-            title,
-        ]);
-        cmd
-    };
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut cmd = Command::new("powershell.exe");
-        cmd.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-STA",
-            "-Command",
-            include_str!("pin.ps1"),
-        ])
-        .env("PIN_TITLE", title)
-        .env("PIN_OPACITY", opacity.to_string());
-        cmd
-    };
-    let mut child = cmd.stdin(Stdio::piped()).spawn()?;
-    child.stdin.take().unwrap().write_all(&data)?;
-    if child.wait()?.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other("pin window failed"))
-    }
 }
 fn error(code: u8, e: impl std::fmt::Display) -> u8 {
     eprintln!("{e}");
@@ -304,7 +231,8 @@ pub async fn run() -> u8 {
         return 0;
     }
     if let Some(path) = f.pin {
-        return pin(Path::new(&path), f.opacity, &f.title).map_or_else(|e| error(1, e), |_| 0);
+        return crate::pin::window(Path::new(&path), f.opacity, &f.title)
+            .map_or_else(|e| error(1, e), |_| 0);
     }
     if f.version {
         println!("toolbench {}", env!("CARGO_PKG_VERSION"));
