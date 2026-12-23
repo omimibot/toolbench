@@ -22,7 +22,13 @@ impl App {
             req.method() == Method::POST,
         );
         let is_vault = req.uri().path().starts_with("/api/vault/");
-        let path = req.uri().path().splitn(4, '/').nth(3).unwrap().to_owned();
+        let path = req
+            .uri()
+            .path()
+            .splitn(4, '/')
+            .nth(3)
+            .unwrap_or_default()
+            .to_owned();
         let allow = match (is_vault, path.as_str()) {
             (true, "notes") => "GET, HEAD, POST",
             (true, "status" | "codes") | (false, "media/status") => "GET, HEAD",
@@ -41,7 +47,8 @@ impl App {
         };
         if !(get && allow.contains("GET") || post && allow.contains("POST")) {
             let mut r = send(405, "text/plain; charset=utf-8", "Method Not Allowed\n");
-            r.headers_mut().insert("allow", allow.parse().unwrap());
+            r.headers_mut()
+                .insert("allow", hyper::header::HeaderValue::from_static(allow));
             return r;
         }
         if is_vault && req.uri().query().is_some_and(|q| !q.is_empty()) {

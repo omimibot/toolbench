@@ -34,7 +34,10 @@ fn root(q: &Query) -> Result<PathBuf> {
     Ok(path_clean::clean(root))
 }
 fn checked(path: &Path, info: &Metadata) -> Result<File> {
-    directory(path.parent().unwrap())?;
+    directory(
+        path.parent()
+            .ok_or_else(|| anyhow!("missing parent directory"))?,
+    )?;
     ensure!(info.is_file() && !link(info), "file changed during scan");
     let mut opts = File::options();
     opts.read(true);
@@ -199,11 +202,10 @@ pub(super) fn disk(q: &Query, dups: bool) -> Result<Value> {
     }
     Ok(json!({"dry_run":true,"groups":groups,"potential_bytes":savings,"skipped":skipped}))
 }
-fn relative(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root)
-        .unwrap()
+fn relative(root: &Path, p: &Path) -> Result<String> {
+    Ok(p.strip_prefix(root)?
         .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR_STR, "/")
+        .replace(std::path::MAIN_SEPARATOR_STR, "/"))
 }
 pub(super) fn search(q: &Query) -> Result<Value> {
     let root = root(q)?;
@@ -319,7 +321,7 @@ pub(super) fn search(q: &Query) -> Result<Value> {
                     break 'files;
                 }
                 let start = m.start().saturating_sub(80);
-                matches.push(json!({"file":relative(&root,e.path()),"line":line_no,"column":m.start()+1,"snippet":String::from_utf8_lossy(&line[start..line.len().min(start+320)])}))
+                matches.push(json!({"file":relative(&root,e.path())?,"line":line_no,"column":m.start()+1,"snippet":String::from_utf8_lossy(&line[start..line.len().min(start+320)])}))
             }
         }
     }
@@ -357,7 +359,7 @@ pub(super) fn manifest(q: &Query) -> Result<Value> {
             if !m.is_file() {
                 continue;
             }
-            let name = relative(&root, p);
+            let name = relative(&root, p)?;
             ensure!(
                 p.to_str().is_some() && valid(&name),
                 "unsupported manifest filename"
@@ -417,7 +419,7 @@ pub(super) fn manifest(q: &Query) -> Result<Value> {
                 }
             }
         }
-        *counts.get_mut(status).unwrap() += 1;
+        *counts.entry(status).or_default() += 1;
         results.push(json!({"file":name,"status":status}))
     }
     ensure!(!results.is_empty(), "paste a SHA256SUMS manifest");

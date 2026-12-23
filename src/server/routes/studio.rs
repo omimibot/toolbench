@@ -63,14 +63,17 @@ impl App {
 }
 pub(super) fn method(allow: &'static str) -> Reply {
     let mut r = send(405, "text/plain; charset=utf-8", "Method Not Allowed\n");
-    r.headers_mut().insert("allow", allow.parse().unwrap());
+    r.headers_mut()
+        .insert("allow", hyper::header::HeaderValue::from_static(allow));
     r
 }
-fn attachment(mime: &str, name: &str, b: Vec<u8>) -> Reply {
+fn attachment(mime: &str, name: &'static str, b: Vec<u8>) -> Reply {
     let mut r = send(200, mime, b);
     r.headers_mut().insert(
         "content-disposition",
-        format!("attachment; filename=\"{name}\"").parse().unwrap(),
+        format!("attachment; filename=\"{name}\"")
+            .parse()
+            .expect("static attachment filename"),
     );
     r
 }
@@ -94,7 +97,7 @@ fn image_response(prefix: String, f: &str, b: Vec<u8>) -> Reply {
     hyper::Response::builder()
         .header("Content-Type", "application/json")
         .body(body.boxed())
-        .unwrap()
+        .expect("static JSON response headers")
 }
 fn binary(s: &str) -> Result<Vec<u8>> {
     BASE64

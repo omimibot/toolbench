@@ -214,18 +214,25 @@ pub async fn run() -> u8 {
         return 0;
     }
     if f.list {
-        let spaces = match server::assets::registry() {
+        #[derive(serde::Deserialize)]
+        struct Tool {
+            id: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Workspace {
+            label: String,
+            id: String,
+            tools: Vec<Tool>,
+        }
+        let spaces = server::assets::registry().and_then(serde_json::from_value::<Vec<Workspace>>);
+        let spaces = match spaces {
             Ok(v) => v,
             Err(e) => return error(1, e),
         };
-        for space in spaces.as_array().unwrap() {
-            println!(
-                "{} ({})",
-                space["label"].as_str().unwrap(),
-                space["id"].as_str().unwrap()
-            );
-            for tool in space["tools"].as_array().unwrap() {
-                println!("  {}", tool["id"].as_str().unwrap())
+        for space in spaces {
+            println!("{} ({})", space.label, space.id);
+            for tool in space.tools {
+                println!("  {}", tool.id)
             }
         }
         return 0;

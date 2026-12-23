@@ -163,7 +163,7 @@ pub(super) fn env_diff(q: &Query) -> Result<Value> {
             }
             if v.starts_with(['\'', '"']) {
                 let mut it = v.char_indices();
-                let quote = it.next().unwrap().1;
+                let quote = it.next().expect("value starts with a quote").1;
                 let mut closed = false;
                 while let Some((i, c)) = it.next() {
                     if c == quote {

@@ -28,7 +28,9 @@ pub async fn discover(s: Arc<Session>) {
             .iter()
             .find(|u| u.starts_with(&format!("http://{}:", a.ip)))
         {
-            nets.push((Ipv4Net::new(a.ip, a.prefixlen).unwrap(), url.clone()))
+            if let Ok(net) = Ipv4Net::new(a.ip, a.prefixlen) {
+                nets.push((net, url.clone()))
+            }
         }
     }
     if nets.is_empty() {
@@ -80,7 +82,7 @@ fn accept(s: &Session, ip: Ipv4Addr, b: &[u8]) -> Option<()> {
     {
         return None;
     }
-    let mut st = s.state.lock().unwrap();
+    let mut st = s.state();
     st.peers
         .retain(|_, (t, _)| t.elapsed() < Duration::from_secs(12));
     if st.peers.len() < 64 {

@@ -83,7 +83,7 @@ pub(super) fn qr(q: &Query) -> Result<Value> {
 }
 
 static PROPERTY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new("^[-a-zA-Z_][-a-zA-Z_0-9]*$").unwrap());
+    LazyLock::new(|| Regex::new("^[-a-zA-Z_][-a-zA-Z_0-9]*$").expect("valid static regex"));
 fn tokens(s: &str) -> Result<Vec<&str>> {
     let b = s.as_bytes();
     let (mut start, mut i, mut depth, mut quote) = (0, 0, 0, 0);

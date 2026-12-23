@@ -3,7 +3,7 @@ use schema::Samples;
 use std::sync::LazyLock;
 fn ident(s: &str, snake: bool) -> String {
     static PARTS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("[A-Z]+[a-z]*|[a-z]+|[0-9]+").unwrap());
+        LazyLock::new(|| Regex::new("[A-Z]+[a-z]*|[a-z]+|[0-9]+").expect("valid static regex"));
     let mut name = PARTS
         .find_iter(s)
         .map(|m| {
@@ -32,7 +32,7 @@ impl Names {
     fn unique(&mut self, base: String) -> String {
         let mut s = base.clone();
         while self.0.contains_key(&s) {
-            let n = self.0.get_mut(&base).unwrap();
+            let n = self.0.get_mut(&base).expect("base name already allocated");
             *n += 1;
             s = format!("{base}{n}")
         }
@@ -59,7 +59,7 @@ impl Emitter<'_> {
         let mut g = Samples::collect(values, true);
         let nullable = g.types.remove("null");
         let kind = if g.types.len() == 1 {
-            *g.types.first().unwrap()
+            *g.types.first().expect("single collected type")
         } else {
             "any"
         };
@@ -96,7 +96,7 @@ impl Emitter<'_> {
     fn object(&mut self, name: &str, g: Samples, d: u8) -> Result<()> {
         const RESERVED:&str="as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self static struct super trait true type unsafe use where while abstract become box do final macro override priv typeof unsized virtual yield try gen and assert class def del except finally from global import is lambda nonlocal not or pass raise with";
         static TS: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new("^[a-zA-Z_$][a-zA-Z_$0-9]*$").unwrap());
+            LazyLock::new(|| Regex::new("^[a-zA-Z_$][a-zA-Z_$0-9]*$").expect("valid static regex"));
         let mut used = Names::default();
         let mut body = String::new();
         let mut go = vec![];
@@ -229,7 +229,7 @@ pub(super) fn json_types(q: &Query) -> Result<Value> {
         result[lang] = json!(e.out.trim().to_owned() + "\n")
     }
     ensure!(
-        !result.as_object().unwrap().is_empty(),
+        result.as_object().is_some_and(|r| !r.is_empty()),
         "unsupported language"
     );
     Ok(result)

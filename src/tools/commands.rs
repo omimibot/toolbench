@@ -180,7 +180,7 @@ pub(super) fn docker_compose(q: &Query) -> Result<Value> {
             }
             _ => {
                 out.push(' ');
-                out += &quote(v.last().unwrap())
+                out += &quote(v.last().ok_or_else(|| anyhow!("missing compose value"))?)
             }
         }
         out.push('\n')

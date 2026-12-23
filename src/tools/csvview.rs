@@ -22,7 +22,7 @@ impl Reader<'_> {
         let invalid = |offset: usize, quoted: bool| {
             let prefix = &input[..offset];
             let line = start_line + prefix.bytes().filter(|&b| b == 10).count();
-            let column = prefix.rsplit('\n').next().unwrap().len() + 1;
+            let column = prefix.rsplit('\n').next().unwrap_or_default().len() + 1;
             let msg = if quoted {
                 "extraneous or missing \" in quoted-field"
             } else {
@@ -86,7 +86,7 @@ fn number(s: &str) -> Option<f64> {
 
 fn compare(a: &str, b: &str) -> Ordering {
     match (number(a), number(b)) {
-        (Some(x), Some(y)) => x.partial_cmp(&y).unwrap(),
+        (Some(x), Some(y)) => x.partial_cmp(&y).expect("finite numbers are comparable"),
         (Some(_), _) => Ordering::Less,
         (_, Some(_)) => Ordering::Greater,
         _ => a.cmp(b),

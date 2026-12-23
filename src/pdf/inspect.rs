@@ -3,7 +3,7 @@ use regex::bytes::Regex;
 use serde_json::{json, Value};
 pub const MAX_INSPECT: usize = 32 << 20;
 fn re(s: &str) -> Regex {
-    Regex::new(&format!("(?-u){s}")).unwrap()
+    Regex::new(&format!("(?-u){s}")).expect("PDF pattern uses literals and decimal object numbers")
 }
 pub fn inspect(b: &[u8]) -> Result<Value> {
     let invalid = "expected a PDF up to 32 MiB";
@@ -34,19 +34,19 @@ fn metadata(b: &[u8]) -> Value {
         };
         obj.end()
     } else {
-        r.get(0).unwrap().end()
+        r.get(0).expect("capture zero is the entire match").end()
     };
     let mut dict = &b[start..b.len().min(start + 65536)];
     let keys = re(r"/(Title|Author|Subject|Creator|Producer|CreationDate|ModDate)\s*([(<])");
     while let Some(k) = keys.captures(dict) {
-        let pos = k.get(2).unwrap().start();
+        let pos = k.get(2).expect("required PDF string delimiter").start();
         if dict[..pos].windows(2).any(|v| v == b">>") {
             break;
         }
         let Some((s, n)) = string(&dict[pos..]) else {
             break;
         };
-        out[std::str::from_utf8(&k[1]).unwrap()] = s.into();
+        out[std::str::from_utf8(&k[1]).expect("metadata keys match ASCII literals")] = s.into();
         dict = &dict[pos + n..]
     }
     out

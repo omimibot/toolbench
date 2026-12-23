@@ -24,7 +24,7 @@ fn send(code: u16, mime: &str, data: impl Into<Bytes>) -> Reply {
                 .map_err(|never| match never {})
                 .boxed_unsync(),
         )
-        .unwrap()
+        .expect("internal status and content type are valid")
 }
 fn empty(code: u16) -> Reply {
     send(code, "text/plain; charset=utf-8", "")
@@ -72,7 +72,8 @@ async fn connection(stream: tokio::net::TcpStream, ip: std::net::IpAddr, s: Arc<
                 ("x-content-type-options", "nosniff"),
                 ("content-security-policy", CSP),
             ] {
-                r.headers_mut().insert(k, v.parse().unwrap());
+                r.headers_mut()
+                    .insert(k, hyper::header::HeaderValue::from_static(v));
             }
             Ok::<_, Infallible>(r)
         }
@@ -157,13 +158,13 @@ async fn route(s: Arc<Session>, req: Request<Incoming>, ip: String) -> Reply {
             .find_map(|c| c.trim().strip_prefix(&prefix))
             .unwrap_or("")
     }
-    if token.len() != 64 || !s.state.lock().unwrap().tokens.contains(&s.key(token)) {
+    if token.len() != 64 || !s.state().tokens.contains(&s.key(token)) {
         return empty(401);
     }
     match path {
-        "/files" => reply(
-            json!({"files":s.state.lock().unwrap().files(),"allow_upload":s.allow,"max_upload_mb":s.limit}),
-        ),
+        "/files" => {
+            reply(json!({"files":s.state().files(),"allow_upload":s.allow,"max_upload_mb":s.limit}))
+        }
         "/upload" => upload(&s, ip, &h.headers, body).await,
         _ => download(s, ip, &path[7..], head, &h.headers).await,
     }
@@ -183,8 +184,12 @@ async fn pair(s: &Session, body: Incoming, ip: String) -> Reply {
                 .map(str::to_owned)
         })
         .unwrap_or_default();
-    let mut st = s.state.lock().unwrap();
-    if s.stop.is_cancelled() || SystemTime::now() >= st.pin_expiry.unwrap() {
+    let mut st = s.state();
+    if s.stop.is_cancelled()
+        || st
+            .pin_expiry
+            .is_none_or(|expiry| SystemTime::now() >= expiry)
+    {
         return empty(410);
     }
     st.bad.retain(|_, a| {
@@ -200,7 +205,9 @@ async fn pair(s: &Session, body: Incoming, ip: String) -> Reply {
         st.bad.entry(ip).or_default().push(Instant::now());
         return empty(401);
     }
-    let token = random(32);
+    let Ok(token) = random(32) else {
+        return empty(500);
+    };
     st.tokens.insert(s.key(&token));
     let mut r = reply(json!({"token":token}));
     r.headers_mut().insert(
@@ -211,7 +218,7 @@ async fn pair(s: &Session, body: Incoming, ip: String) -> Reply {
             httpdate::fmt_http_date(s.expires)
         )
         .parse()
-        .unwrap(),
+        .expect("hex session identifiers and ASCII HTTP date"),
     );
     r
 }
@@ -229,15 +236,19 @@ async fn upload(s: &Session, ip: String, h: &hyper::HeaderMap, body: Incoming) -
         return empty(400);
     };
     let mut t = transfer("receive", &ip, &name);
-    let dir = s.state.lock().unwrap().history.inbox.clone();
+    let dir = s.state().history.inbox.clone();
     let mut n = 0;
     let result = files::save(&dir, body, s.limit << 20, &mut n).await;
     t["Bytes"] = n.into();
     let status = match result {
         Ok(path) if !s.stop.is_cancelled() && SystemTime::now() < s.expires => {
             if let Ok(p) = path.keep() {
-                let f = json!({"ID":p.file_name().unwrap().to_string_lossy(),"Name":name,"Folder":false,"Bytes":n});
-                s.state.lock().unwrap().history.received.push(f);
+                let id = p
+                    .file_name()
+                    .expect("persisted temporary file has a generated name")
+                    .to_string_lossy();
+                let f = json!({"ID":id,"Name":name,"Folder":false,"Bytes":n});
+                s.state().history.received.push(f);
                 t["Status"] = "complete".into();
                 201
             } else {
@@ -287,16 +298,12 @@ async fn download(
     let Ok(permit) = s.downloads.clone().try_acquire_owned() else {
         return empty(429);
     };
-    let item = s
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .iter()
-        .find(|v| v.info["ID"] == id)
-        .cloned();
+    let item = s.state().files.iter().find(|v| v.info["ID"] == id).cloned();
     let Some(item) = item else { return empty(404) };
-    let mut name = item.info["Name"].as_str().unwrap().to_owned();
+    let Some(name) = item.info["Name"].as_str() else {
+        return empty(500);
+    };
+    let mut name = name.to_owned();
     if item.folder {
         name += ".zip"
     }
@@ -327,8 +334,10 @@ async fn download(
             percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC)
         )
     };
-    r.headers_mut()
-        .insert("content-disposition", disposition.parse().unwrap());
+    let Ok(disposition) = disposition.parse() else {
+        return empty(400);
+    };
+    r.headers_mut().insert("content-disposition", disposition);
     r.headers_mut().insert(
         "content-type",
         if item.folder {
@@ -337,7 +346,7 @@ async fn download(
             "application/octet-stream"
         }
         .parse()
-        .unwrap(),
+        .expect("static download MIME type"),
     );
     if r.status().is_client_error() {
         return r;

@@ -111,7 +111,11 @@ impl Account {
         let tag = hmac::sign(&hmac::Key::new(alg, &self.secret), &c.to_be_bytes());
         let b = tag.as_ref();
         let i = (b[b.len() - 1] & 15) as usize;
-        let mut x = u32::from_be_bytes(b[i..i + 4].try_into().unwrap()) & 0x7fffffff;
+        let mut x = u32::from_be_bytes(
+            b[i..i + 4]
+                .try_into()
+                .expect("four-byte HOTP truncation window"),
+        ) & 0x7fffffff;
         if self.kind == "steam" {
             return (0..5)
                 .map(|_| {
@@ -166,7 +170,7 @@ fn escape(s: &str, path: bool) -> String {
         } else if !path && b == 32 {
             out.push('+')
         } else {
-            write!(out, "%{b:02X}").unwrap()
+            write!(out, "%{b:02X}").expect("writing to memory cannot fail")
         }
     }
     out

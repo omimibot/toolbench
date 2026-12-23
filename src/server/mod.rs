@@ -75,7 +75,7 @@ impl App {
             let mut r = send(405, "text/plain; charset=utf-8", "Method Not Allowed\n");
             r.headers_mut().insert(
                 "allow",
-                if post { "POST" } else { "GET, HEAD" }.parse().unwrap(),
+                hyper::header::HeaderValue::from_static(if post { "POST" } else { "GET, HEAD" }),
             );
             return r;
         }
@@ -201,7 +201,7 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
     expiry.abort();
     app.share.stop(true).await;
     app.media.close().await;
-    app.vault.lock().unwrap().close();
+    app.vault.lock().unwrap_or_else(|e| e.into_inner()).close();
     let _ = stop.send(true);
     tokio::time::timeout(Duration::from_secs(5), async {
         while tasks.join_next().await.is_some() {}

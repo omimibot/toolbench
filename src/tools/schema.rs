@@ -288,7 +288,7 @@ impl Validator {
                         "[{}]",
                         choices(t)
                             .iter()
-                            .map(|x| x.as_str().unwrap())
+                            .filter_map(Value::as_str)
                             .collect::<Vec<_>>()
                             .join(" ")
                     )
@@ -341,7 +341,9 @@ impl Validator {
             Value::Object(o) => {
                 if let Some(keys) = s["required"].as_array() {
                     for key in keys {
-                        let k = key.as_str().unwrap();
+                        let k = key
+                            .as_str()
+                            .ok_or_else(|| anyhow!("invalid required key"))?;
                         self.spend(p.len() + k.len() + 1)?;
                         if !o.contains_key(k) {
                             self.errors.push(format!("{}: required", child(p, k)))

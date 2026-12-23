@@ -18,7 +18,7 @@ fn id(mode: &str) -> String {
         let mut ms = Timestamp::now().as_millisecond();
         if mode == "uuidv7" {
             static SEQUENCE: Mutex<i64> = Mutex::new(0);
-            let mut seq = SEQUENCE.lock().unwrap();
+            let mut seq = SEQUENCE.lock().unwrap_or_else(|e| e.into_inner());
             *seq = (ms << 12).max(*seq + 1);
             ms = *seq >> 12;
             b[6..8].copy_from_slice(&(0x7000 | (*seq as u16 & 4095)).to_be_bytes());
@@ -78,10 +78,14 @@ pub(super) fn secrets(q: &Query) -> Result<Value> {
     let values: Vec<_> = (0..count.max(1))
         .map(|_| match mode {
             "password" | "nanoid" => (0..n)
-                .map(|_| *alphabet.choose(&mut rng).unwrap() as char)
+                .map(|_| {
+                    *alphabet
+                        .choose(&mut rng)
+                        .expect("nonempty password alphabet") as char
+                })
                 .collect(),
             "passphrase" => (0..n)
-                .map(|_| *words.choose(&mut rng).unwrap())
+                .map(|_| *words.choose(&mut rng).expect("nonempty word list"))
                 .collect::<Vec<_>>()
                 .join("-"),
             _ => id(mode),
@@ -122,10 +126,10 @@ pub(super) fn mock(q: &Query) -> Result<Value> {
             for i in 1..=n {
                 let first = ["Ana", "Sam", "Kai", "Mira", "Alex", "Jo"]
                     .choose(&mut rng)
-                    .unwrap();
+                    .expect("nonempty first names");
                 let last = ["Chen", "Rao", "Lee", "Miller", "Silva"]
                     .choose(&mut rng)
-                    .unwrap();
+                    .expect("nonempty last names");
                 let t = Timestamp::from_second(
                     Timestamp::now().as_second() - rng.gen_range(0..365) * 86400,
                 )?;

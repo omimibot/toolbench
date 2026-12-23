@@ -144,7 +144,7 @@ pub(super) fn logs(q: &Query, ctf: bool) -> Result<Value> {
                 ..Default::default()
             })
         }
-        let b = timeline.last_mut().unwrap();
+        let b = timeline.last_mut().expect("first line creates a bucket");
         b.lines += 1;
         if bad {
             b.errors += 1;

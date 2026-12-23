@@ -47,7 +47,7 @@ fn test_regex(q: &Query) -> Result<Value> {
             ensure!(total <= 4 << 20, "captures too large");
             groups.push(json!({"number":i,"name":name,"start":a,"end":b,"value":v}))
         }
-        let m = cap.get(0).unwrap();
+        let m = cap.get(0).expect("capture zero is the entire match");
         matches.push(json!({"start":m.start(),"end":m.end(),"groups":groups}));
         preview.push_str(&input[last..m.start()]);
         ensure!(
@@ -244,10 +244,10 @@ fn headers(q: &Query) -> Result<Value> {
         "mime" => {
             let lower = s.to_lowercase();
             let key = lower.strip_prefix('.').unwrap_or(&lower);
-            let mime = MEDIA
-                .iter()
-                .find(|(k, _)| *k == key)
-                .map_or_else(|| key.split(';').next().unwrap().trim(), |(_, v)| *v);
+            let mime = MEDIA.iter().find(|(k, _)| *k == key).map_or_else(
+                || key.split(';').next().unwrap_or_default().trim(),
+                |(_, v)| *v,
+            );
             let mut exts = MEDIA
                 .iter()
                 .filter(|(_, v)| *v == mime)
@@ -318,7 +318,7 @@ fn headers(q: &Query) -> Result<Value> {
         let mut parts = s.split(';');
         let valid = parts
             .next()
-            .unwrap()
+            .unwrap_or_default()
             .split_once('=')
             .is_some_and(|(k, _)| !k.is_empty() && !k.contains(' '));
         let attrs = parts.map(str::trim).collect::<Vec<_>>();
@@ -376,7 +376,8 @@ fn headers(q: &Query) -> Result<Value> {
         "Set HttpOnly, Secure and an explicit SameSite on each session cookie.",
     );
     if cookies.is_empty() {
-        findings.last_mut().unwrap()["status"] = json!("not applicable")
+        findings.last_mut().expect("Set-Cookie finding just added")["status"] =
+            json!("not applicable")
     }
     let grade = match score {
         90.. => "A",

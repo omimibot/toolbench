@@ -75,6 +75,7 @@ fn process(entry: fs::DirEntry) -> Option<Process> {
 }
 const DROP: &str = "/proc/sys/vm/drop_caches";
 fn can_drop() -> bool {
+    // SAFETY: geteuid takes no arguments and returns the effective UID.
     (unsafe { libc::geteuid() == 0 }) && fs::OpenOptions::new().write(true).open(DROP).is_ok()
 }
 impl Ops for Native {
@@ -97,6 +98,7 @@ impl Ops for Native {
     }
     fn trim_self(&self) {
         #[cfg(target_env = "gnu")]
+        // SAFETY: glibc accepts zero padding and manages its own allocator locks.
         unsafe {
             libc::malloc_trim(0);
         }
@@ -115,6 +117,7 @@ impl Ops for Native {
                 },
             );
         }
+        // SAFETY: sync takes no pointers and has no caller preconditions.
         unsafe { libc::sync() }
         match fs::write(DROP, format!("{level}\n")) {
             Ok(()) => (true, String::new()),

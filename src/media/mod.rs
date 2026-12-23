@@ -88,6 +88,9 @@ impl Manager {
             tracker: TaskTracker::new(),
         })
     }
+    fn jobs(&self) -> std::sync::MutexGuard<'_, Vec<Job>> {
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner())
+    }
     async fn tools(&self) -> &(companion::Tool, companion::Tool) {
         self.tools
             .get_or_init(|| async {
@@ -97,14 +100,7 @@ impl Manager {
     }
     pub async fn status(&self) -> Value {
         let (yt, ff) = self.tools().await;
-        let jobs = self
-            .jobs
-            .lock()
-            .unwrap()
-            .iter()
-            .rev()
-            .map(Job::view)
-            .collect::<Vec<_>>();
+        let jobs = self.jobs().iter().rev().map(Job::view).collect::<Vec<_>>();
         json!({"yt_dlp":yt,"ffmpeg":ff,"directory":self.dir,"jobs":jobs})
     }
     pub async fn start(self: &Arc<Self>, q: Download) -> Result<Value> {
@@ -125,12 +121,15 @@ impl Manager {
         self.enqueue(q.preset.clone(), Task::Remote(q))
     }
     fn enqueue(self: &Arc<Self>, preset: String, task: Task) -> Result<Value> {
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut jobs = self.jobs();
         if self.tracker.is_closed() || jobs.iter().filter(|j| j.state == "queued").count() >= 10 {
             return Err("queue unavailable");
         }
         if jobs.len() >= 32 {
-            let i = jobs.iter().position(|j| !j.active()).unwrap();
+            let i = jobs
+                .iter()
+                .position(|j| !j.active())
+                .ok_or("queue unavailable")?;
             jobs.remove(i);
         }
         let mut id = [0; 16];
@@ -146,7 +145,10 @@ impl Manager {
             cancel: CancellationToken::new(),
         });
         self.schedule(&mut jobs);
-        Ok(jobs.last().unwrap().view())
+        Ok(jobs
+            .last()
+            .expect("scheduling preserves the appended job")
+            .view())
     }
     fn schedule(self: &Arc<Self>, jobs: &mut [Job]) {
         let active = jobs.iter().filter(|j| j.state == "running").count();
@@ -160,7 +162,7 @@ impl Manager {
                 job.id.clone(),
                 job.progress.clone(),
                 job.cancel.clone(),
-                job.task.take().unwrap(),
+                job.task.take().expect("queued jobs own their task"),
             );
             let mgr = self.clone();
             self.tracker.spawn(async move {
@@ -171,8 +173,8 @@ impl Manager {
                         r.unwrap_or(Err("context deadline exceeded"))
                     }
                 };
-                let mut jobs = mgr.jobs.lock().unwrap();
-                let job = jobs.iter_mut().find(|j| j.id == id).unwrap();
+                let mut jobs = mgr.jobs();
+                let Some(job) = jobs.iter_mut().find(|j| j.id == id) else { return };
                 match result {
                     Ok(files) => {
                         job.state = "done";
@@ -190,9 +192,7 @@ impl Manager {
         }
     }
     pub fn cancel(&self, id: &str) -> Result<Value> {
-        self.jobs
-            .lock()
-            .unwrap()
+        self.jobs()
             .iter_mut()
             .find(|j| j.id == id && j.active())
             .ok_or("no active job with this ID")?
@@ -201,7 +201,7 @@ impl Manager {
     }
     pub async fn close(&self) {
         {
-            let mut jobs = self.jobs.lock().unwrap();
+            let mut jobs = self.jobs();
             self.tracker.close();
             for j in jobs.iter_mut() {
                 j.cancel()
@@ -295,7 +295,7 @@ impl Manager {
 }
 fn publish(dir: &Path, dest: &Path, id: &str, cancel: &CancellationToken) -> Result<Vec<String>> {
     static OUTPUT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^media\.(gif|mp4|mkv|webm|mov|m4a|aac|mp3|flac|ogg|opus|wav|m4v|(?:[a-zA-Z0-9_-]{1,32}\.)?(?:vtt|srt|ass|lrc|ttml))$").unwrap()
+        Regex::new(r"^media\.(gif|mp4|mkv|webm|mov|m4a|aac|mp3|flac|ogg|opus|wav|m4v|(?:[a-zA-Z0-9_-]{1,32}\.)?(?:vtt|srt|ass|lrc|ttml))$").expect("valid static regex")
     });
     if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         return Err("unsafe staging directory");
@@ -345,7 +345,7 @@ async fn direct(raw: &str, dir: &Path) -> Result<()> {
             .content_type
             .split(';')
             .next()
-            .unwrap()
+            .unwrap_or_default()
             .trim()
             .to_ascii_lowercase();
         let url = safehttp::parse(&r.final_url)?;

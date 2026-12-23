@@ -217,7 +217,9 @@ impl<'de> Visitor<'de> for Route {
                     };
                     if let Value::Object(values) = values {
                         let dst = out.entry(k).or_insert_with(|| json!({}));
-                        dst.as_object_mut().unwrap().extend(values);
+                        dst.as_object_mut()
+                            .ok_or_else(|| A::Error::custom("expected object"))?
+                            .extend(values);
                         continue;
                     }
                     Value::Null
@@ -301,7 +303,7 @@ fn base64_page(s: &str, offset: usize, length: usize, limit: usize) -> Result<(V
     static DECODER: std::sync::LazyLock<data_encoding::Encoding> = std::sync::LazyLock::new(|| {
         let mut spec = BASE64.specification();
         spec.check_trailing_bits = false;
-        spec.encoding().unwrap()
+        spec.encoding().expect("valid base64 alphabet")
     });
     let mut buf = Vec::with_capacity(16384);
     let mut page = Vec::new();

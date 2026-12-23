@@ -16,7 +16,10 @@ pub async fn signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).unwrap();
+        let Ok(mut term) = signal(SignalKind::terminate()) else {
+            let _ = tokio::signal::ctrl_c().await;
+            return;
+        };
         tokio::select! {_=term.recv()=>{},_=tokio::signal::ctrl_c()=>{}}
     }
     #[cfg(not(unix))]
@@ -34,8 +37,11 @@ enum Phase {
 #[derive(Clone)]
 pub struct Clock(Arc<Mutex<Phase>>);
 impl Clock {
+    fn phase(&self) -> std::sync::MutexGuard<'_, Phase> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
     pub fn begin_body(&self) -> Instant {
-        let mut phase = self.0.lock().unwrap();
+        let mut phase = self.phase();
         let start = match *phase {
             Phase::Header(t) => t,
             _ => Instant::now(),
@@ -44,7 +50,7 @@ impl Clock {
         start + Duration::from_secs(30)
     }
     pub fn idle(&self) {
-        *self.0.lock().unwrap() = Phase::Idle(Instant::now())
+        *self.phase() = Phase::Idle(Instant::now())
     }
 }
 pub struct Timed {
@@ -76,7 +82,7 @@ impl AsyncRead for Timed {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let phase = *self.clock.0.lock().unwrap();
+        let phase = *self.clock.phase();
         let deadline = match phase {
             Phase::Header(t) => Some(t + Duration::from_secs(5)),
             Phase::Idle(t) => Some(t + self.idle_limit),
@@ -90,7 +96,7 @@ impl AsyncRead for Timed {
         }
         let result = Pin::new(&mut self.stream).poll_read(cx, buf);
         if result.is_ready() && matches!(phase, Phase::Idle(_)) {
-            *self.clock.0.lock().unwrap() = Phase::Header(Instant::now())
+            *self.clock.phase() = Phase::Header(Instant::now())
         }
         result
     }

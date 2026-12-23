@@ -2179,7 +2179,6 @@ dependencies = [
  "path-clean",
  "pem 3.0.6",
  "percent-encoding",
- "png",
  "qrcodegen",
  "quick-xml",
  "rand 0.8.8",

@@ -22,15 +22,15 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn random(n: usize) -> String {
+fn random(n: usize) -> Result<String> {
     let mut b = vec![0; n];
-    getrandom::fill(&mut b).expect("system randomness");
-    data_encoding::HEXLOWER.encode(&b)
+    getrandom::fill(&mut b).map_err(err)?;
+    Ok(data_encoding::HEXLOWER.encode(&b))
 }
 fn timestamp(t: SystemTime) -> String {
     time::OffsetDateTime::from(t)
         .format(&time::format_description::well_known::Rfc3339)
-        .unwrap()
+        .unwrap_or_default()
 }
 fn array(a: Vec<Value>) -> Value {
     if a.is_empty() {
@@ -68,9 +68,9 @@ struct State {
     peers: HashMap<String, (Instant, Value)>,
 }
 impl State {
-    fn rotate(&mut self) {
+    fn rotate(&mut self) -> Result<()> {
         loop {
-            let n = getrandom::u32().expect("system randomness");
+            let n = getrandom::u32().map_err(err)?;
             if n >= 4_294_000_000 {
                 continue;
             }
@@ -82,7 +82,8 @@ impl State {
         }
         self.pin_expiry = Some(SystemTime::now() + Duration::from_secs(120));
         self.failures = 0;
-        self.bad.clear()
+        self.bad.clear();
+        Ok(())
     }
     fn files(&self) -> Value {
         array(self.files.iter().map(|i| i.info.clone()).collect())
@@ -102,11 +103,14 @@ struct Session {
     stop: CancellationToken,
 }
 impl Session {
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
     fn key(&self, t: &str) -> Vec<u8> {
         hmac::sign(&self.key, t.as_bytes()).as_ref().to_vec()
     }
     fn record(&self, t: Value) {
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state();
         st.history.log.push(t);
         if st.history.log.len() > 200 {
             st.history.log.remove(0);
@@ -144,7 +148,7 @@ impl Manager {
         };
         if let Some(active) = &c.current {
             let s = &active.session;
-            let mut st = s.state.lock().unwrap();
+            let mut st = s.state();
             st.peers
                 .retain(|_, (t, _)| t.elapsed() < Duration::from_secs(12));
             v["Peers"] = array(st.peers.values().map(|(_, p)| p.clone()).collect());
@@ -155,7 +159,9 @@ impl Manager {
             v["Locked"] = (st.failures >= 20).into();
             v["PIN"] = json!(st.pin);
             v["Expires"] = timestamp(s.expires).into();
-            v["PINExpires"] = timestamp(st.pin_expiry.unwrap()).into();
+            if let Some(expiry) = st.pin_expiry {
+                v["PINExpires"] = timestamp(expiry).into();
+            }
             v["Limit"] = s.limit.into();
             v["Files"] = st.files();
             history(&mut v, &st.history);
@@ -172,10 +178,8 @@ impl Manager {
             .as_ref()
             .ok_or("no active session")?
             .session
-            .state
-            .lock()
-            .unwrap()
-            .rotate();
+            .state()
+            .rotate()?;
         Ok(())
     }
     pub async fn stage(&self, name: String, body: hyper::body::Incoming) -> Result<()> {
@@ -193,7 +197,7 @@ impl Manager {
                 ))
             }
             (
-                c.temp.clone().unwrap(),
+                c.temp.clone().ok_or("missing staging directory")?,
                 c.current.as_ref().map(|a| a.session.id.clone()),
             )
         };
@@ -217,7 +221,7 @@ impl Manager {
         }
         path.keep().map_err(err)?;
         if let Some(a) = &c.current {
-            a.session.state.lock().unwrap().files.push(Arc::new(item))
+            a.session.state().files.push(Arc::new(item))
         } else {
             c.staged.push(Arc::new(item))
         }
@@ -261,18 +265,19 @@ impl Manager {
                 .await
                 .map_err(err)?;
         let port = listener.local_addr().map_err(err)?.port();
-        let id = random(16);
+        let id = random(16)?;
+        let key = hmac::Key::new(hmac::HMAC_SHA256, random(32)?.as_bytes());
         let mut state = State::default();
+        state.rotate()?;
         if cfg.allow_upload {
             state.history.inbox = files::inbox(&cfg.receive_dir, &id)?
         }
         files.append(&mut c.staged);
         state.files = files;
-        state.rotate();
         let ttl = Duration::from_secs(cfg.ttl_minutes as u64 * 60);
         let s = Arc::new(Session {
             id,
-            key: hmac::Key::new(hmac::HMAC_SHA256, random(32).as_bytes()),
+            key,
             urls: ips.iter().map(|ip| format!("http://{ip}:{port}")).collect(),
             expires: SystemTime::now() + ttl,
             limit: cfg.max_upload_mb as u64,
@@ -318,7 +323,7 @@ impl Manager {
 impl Control {
     fn clear(&mut self) {
         if let Some(a) = self.current.take() {
-            self.last = std::mem::take(&mut a.session.state.lock().unwrap().history);
+            self.last = std::mem::take(&mut a.session.state().history);
         }
         self.staged.clear();
         self.temp = None

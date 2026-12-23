@@ -56,7 +56,7 @@ pub fn text_pdf(q: Document) -> Result<Vec<u8>> {
     let mut pages = vec![vec![]];
     let mut y = height - margin;
     let mut code = false;
-    let list = regex::bytes::Regex::new(r"^([-+*]|[0-9]{1,8}[.)]) +").unwrap();
+    let list = regex::bytes::Regex::new(r"^([-+*]|[0-9]{1,8}[.)]) +").expect("valid static regex");
     for raw in q.input.split('\n') {
         let mut buf = vec![];
         for c in raw.strip_suffix('\r').unwrap_or(raw).chars() {
@@ -104,13 +104,15 @@ pub fn text_pdf(q: Document) -> Result<Vec<u8>> {
                 y = height - margin
             }
             y -= size;
-            let p = pages.last_mut().unwrap();
+            let p = pages.last_mut().expect("at least one page was created");
             let x = margin + indent;
             let n = wrap(line, font, size, width - margin - x);
             if rule {
-                writeln!(p, "{x} {y} m {} {y} l S", width - margin).unwrap()
+                writeln!(p, "{x} {y} m {} {y} l S", width - margin)
+                    .expect("writing to memory cannot fail")
             } else if n > 0 {
-                write!(p, "BT /F{font} {size} Tf {x} {y} Td (").unwrap();
+                write!(p, "BT /F{font} {size} Tf {x} {y} Td (")
+                    .expect("writing to memory cannot fail");
                 for &b in &line[..n] {
                     if matches!(b, 40 | 41 | 92) {
                         p.push(92)
@@ -140,7 +142,7 @@ pub fn text_pdf(q: Document) -> Result<Vec<u8>> {
             w.buf,
             "<< /Type /Font /Subtype /Type1 /BaseFont /{f} /Encoding /WinAnsiEncoding >>\nendobj"
         )
-        .unwrap()
+        .expect("writing to memory cannot fail")
     }
     for (i, mut p) in pages.into_iter().enumerate() {
         writeln!(
@@ -149,10 +151,10 @@ pub fn text_pdf(q: Document) -> Result<Vec<u8>> {
             width / 2 - 22,
             i + 1
         )
-        .unwrap();
+        .expect("writing to memory cannot fail");
         let id = w.stream("", &p);
         w.obj(i + 6);
-        writeln!(w.buf,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents {id} 0 R >>\nendobj").unwrap()
+        writeln!(w.buf,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents {id} 0 R >>\nendobj").expect("writing to memory cannot fail")
     }
     Ok(w.finish())
 }

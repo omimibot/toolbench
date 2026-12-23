@@ -46,7 +46,7 @@ impl Ops for Native {
 fn timestamp() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
-        .unwrap()
+        .unwrap_or_default()
 }
 fn percent(n: u64, total: u64) -> f64 {
     if total == 0 {
@@ -58,6 +58,7 @@ fn percent(n: u64, total: u64) -> f64 {
 pub(crate) fn heap() -> (usize, usize, usize) {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
+        // SAFETY: glibc returns the allocator statistics by value.
         let m = unsafe { libc::mallinfo2() };
         (m.uordblks + m.hblkhd, m.arena, m.arena + m.hblkhd)
     }
@@ -68,6 +69,7 @@ pub(crate) fn heap() -> (usize, usize, usize) {
             cb: size_of::<HEAP_SUMMARY>() as u32,
             ..Default::default()
         };
+        // SAFETY: The process heap stays live and summary has the required size field.
         if unsafe { HeapSummary(GetProcessHeap(), 0, &mut summary) } == 0 {
             return (0, 0, 0);
         }
@@ -146,6 +148,7 @@ pub fn telemetry() -> Value {
 #[cfg(unix)]
 fn owned(_: &Path, m: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid takes no arguments and returns the real UID.
     m.uid() == unsafe { libc::getuid() }
 }
 #[cfg(windows)]

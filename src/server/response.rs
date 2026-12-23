@@ -7,7 +7,7 @@ pub fn send(status: u16, mime: &str, data: impl Into<Bytes>) -> Reply {
         .status(status)
         .header("Content-Type", mime)
         .body(Full::new(data.into()).boxed())
-        .unwrap()
+        .expect("internal status and content type are valid")
 }
 pub fn json(status: u16, v: serde_json::Value) -> Reply {
     send(status, "application/json", format!("{v}\n"))

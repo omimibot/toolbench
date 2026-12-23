@@ -8,10 +8,10 @@ use std::{
 };
 const MAX: usize = 4 << 20;
 pub(super) const BAD: &str = "incorrect password or damaged vault";
-pub(super) fn random<const N: usize>() -> [u8; N] {
+pub(super) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut b = [0; N];
-    getrandom::fill(&mut b).expect("OS randomness");
-    b
+    getrandom::fill(&mut b).map_err(|_| "OS randomness unavailable")?;
+    Ok(b)
 }
 #[derive(Default, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -26,8 +26,10 @@ pub struct Envelope {
     payload: Vec<u8>,
 }
 pub(super) type Key = Zeroizing<Vec<u8>>;
-fn cipher(key: &[u8]) -> LessSafeKey {
-    LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).unwrap())
+fn cipher(key: &[u8]) -> Result<LessSafeKey> {
+    UnboundKey::new(&AES_256_GCM, key)
+        .map(LessSafeKey::new)
+        .map_err(|_| BAD)
 }
 impl Envelope {
     fn aad(&self) -> Aad<Vec<u8>> {
@@ -42,29 +44,31 @@ impl Envelope {
             .into_bytes(),
         )
     }
-    fn derive(&self, p: &str) -> Key {
+    fn derive(&self, p: &str) -> Result<Key> {
         let mut key = Zeroizing::new(vec![0; 32]);
         pbkdf2::derive(
             pbkdf2::PBKDF2_HMAC_SHA256,
-            (self.iterations as u32).try_into().unwrap(),
+            std::num::NonZeroU32::new(u32::try_from(self.iterations).map_err(|_| BAD)?)
+                .ok_or(BAD)?,
             &self.salt,
             p.as_bytes(),
             &mut key,
         );
-        key
+        Ok(key)
     }
-    fn seal(&self, key: &[u8], mut plain: Key) -> Vec<u8> {
-        let nonce = random::<12>();
-        let tag = cipher(key)
+    fn seal(&self, key: &[u8], mut plain: Key) -> Result<Vec<u8>> {
+        let nonce = random::<12>()?;
+        let tag = cipher(key)?
             .seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), self.aad(), &mut plain)
-            .unwrap();
-        [nonce.as_slice(), &plain, tag.as_ref()].concat()
+            .map_err(|_| "cannot encrypt vault")?;
+        Ok([nonce.as_slice(), &plain, tag.as_ref()].concat())
     }
     fn open(&self, key: &[u8], data: &[u8]) -> Result<Key> {
-        let mut b = Zeroizing::new(data[12..].to_vec());
-        let n = cipher(key)
+        let (nonce, ciphertext) = data.split_at_checked(12).ok_or(BAD)?;
+        let mut b = Zeroizing::new(ciphertext.to_vec());
+        let n = cipher(key)?
             .open_in_place(
-                Nonce::try_assume_unique_for_key(&data[..12]).unwrap(),
+                Nonce::try_assume_unique_for_key(nonce).map_err(|_| BAD)?,
                 self.aad(),
                 &mut b,
             )
@@ -73,15 +77,15 @@ impl Envelope {
         b.truncate(n);
         Ok(b)
     }
-    pub(super) fn wrap(p: &str, key: &[u8], iterations: i64) -> Self {
+    pub(super) fn wrap(p: &str, key: &[u8], iterations: i64) -> Result<Self> {
         let mut e = Self {
             version: 1,
             iterations,
-            salt: random::<16>().into(),
+            salt: random::<16>()?.into(),
             ..Self::default()
         };
-        e.wrapped = e.seal(&e.derive(p), Zeroizing::new(key.into()));
-        e
+        e.wrapped = e.seal(&e.derive(p)?, Zeroizing::new(key.into()))?;
+        Ok(e)
     }
     pub(super) fn decrypt(&self, p: &str, floor: i64) -> Result<(Key, Payload)> {
         if self.version != 1
@@ -92,7 +96,7 @@ impl Envelope {
         {
             return Err(BAD);
         }
-        let key = self.open(&self.derive(p), &self.wrapped)?;
+        let key = self.open(&self.derive(p)?, &self.wrapped)?;
         let b = self.open(&key, &self.payload)?;
         let mut data: Payload = if b.first() == Some(&b'[') {
             Payload {
@@ -105,13 +109,17 @@ impl Envelope {
         data.validate()?;
         Ok((key, data))
     }
-    pub(super) fn encrypt(&mut self, key: &[u8], data: &Payload) {
+    pub(super) fn encrypt(&mut self, key: &[u8], data: &Payload) -> Result<()> {
         let b = if data.notes.is_empty() {
             serde_json::to_vec(&data.accounts)
         } else {
             serde_json::to_vec(data)
         };
-        self.payload = self.seal(key, Zeroizing::new(b.unwrap()));
+        self.payload = self.seal(
+            key,
+            Zeroizing::new(b.map_err(|_| "cannot serialize vault")?),
+        )?;
+        Ok(())
     }
 }
 pub(super) fn read(path: &Path) -> io::Result<Envelope> {

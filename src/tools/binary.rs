@@ -193,10 +193,11 @@ pub(super) fn hunt(b: &[u8]) -> Vec<String> {
         regex::bytes::Regex::new(
             r"(?i)[a-z0-9_]{0,24}(?:flag|ctf|htb|thm|picoctf)\{[^{}\r\n]{1,200}\}",
         )
-        .unwrap()
+        .expect("valid static regex")
     });
-    static ENCODED: LazyLock<regex::bytes::Regex> =
-        LazyLock::new(|| regex::bytes::Regex::new("[A-Za-z0-9+/]{8,}={0,2}").unwrap());
+    static ENCODED: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+        regex::bytes::Regex::new("[A-Za-z0-9+/]{8,}={0,2}").expect("valid static regex")
+    });
     let mut out = vec![];
     let mut add = |v: &[u8]| {
         for m in FLAG.find_iter(v).take(32) {
@@ -227,7 +228,7 @@ pub(super) fn hunt(b: &[u8]) -> Vec<String> {
             continue;
         }
         let v = m.as_bytes();
-        if let Ok(d) = BASE64_NOPAD.decode(v.split(|c| *c == b'=').next().unwrap()) {
+        if let Ok(d) = BASE64_NOPAD.decode(v.split(|c| *c == b'=').next().unwrap_or_default()) {
             add(&d)
         }
         if let Ok(d) = HEXLOWER_PERMISSIVE.decode(v) {
@@ -370,10 +371,10 @@ impl Audit {
     }
 }
 fn le16(b: &[u8]) -> usize {
-    u16::from_le_bytes(b[..2].try_into().unwrap()) as usize
+    u16::from_le_bytes(b[..2].try_into().expect("two-byte ZIP field")) as usize
 }
 fn le32(b: &[u8]) -> usize {
-    u32::from_le_bytes(b[..4].try_into().unwrap()) as usize
+    u32::from_le_bytes(b[..4].try_into().expect("four-byte ZIP field")) as usize
 }
 // Walk the central records in order. ZipArchive's name index collapses
 // repeated identical names, which are important evidence for this audit.

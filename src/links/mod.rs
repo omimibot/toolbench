@@ -22,7 +22,7 @@ pub fn av_to_bv(id: i64) -> Result<String> {
         n /= 58
     }
     swap(&mut b);
-    Ok(String::from_utf8(b.into()).unwrap())
+    String::from_utf8(b.into()).map_err(|_| BAD)
 }
 pub fn bv_to_av(id: &str) -> Result<i64> {
     if id.len() != 12 || !id.starts_with("BV1") {
@@ -40,11 +40,13 @@ pub fn bv_to_av(id: &str) -> Result<i64> {
     }
     Ok(n)
 }
-static BILI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(BV1[A-Za-z0-9]{9}|[aA][vV][0-9]+)$").unwrap());
+static BILI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(BV1[A-Za-z0-9]{9}|[aA][vV][0-9]+)$").expect("valid static regex")
+});
 pub fn extract(s: &str) -> String {
     static SHARE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)https?://[^[:space:]<>"'【】《》。，、！？；：‘’“”\p{Z}]+"#).unwrap()
+        Regex::new(r#"(?i)https?://[^[:space:]<>"'【】《》。，、！？；：‘’“”\p{Z}]+"#)
+            .expect("valid static regex")
     });
     let Some(m) = SHARE.find(s) else {
         return if BILI.is_match(s.trim()) {
@@ -110,7 +112,7 @@ fn clean(raw: &str, platform: &str) -> (String, Vec<String>, Vec<String>) {
     let mut keep = vec![];
     let mut removed = vec![];
     for part in q.split('&') {
-        let name = part.split('=').next().unwrap().replace('+', " ");
+        let name = part.split('=').next().unwrap_or_default().replace('+', " ");
         let name = percent_encoding::percent_decode_str(&name).decode_utf8_lossy();
         let key = name.to_ascii_lowercase();
         if matches!(
@@ -164,7 +166,10 @@ fn clean(raw: &str, platform: &str) -> (String, Vec<String>, Vec<String>) {
 pub fn parse(input: &str, qr: &str) -> Result<Value> {
     let raw = extract(input);
     let u = safehttp::parse(&raw)?;
-    let h = u.host_str().unwrap().trim_end_matches('.');
+    let h = u
+        .host_str()
+        .ok_or("missing URL host")?
+        .trim_end_matches('.');
     let platform = HOSTS
         .iter()
         .find(|(d, _)| h == *d || h.strip_suffix(d).is_some_and(|s| s.ends_with('.')))
@@ -284,10 +289,11 @@ fn truncate(s: &str) -> &str {
 }
 fn metadata(s: &str) -> Value {
     static TAGS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)<!--.*?-->|<script\b.*?</script\s*>|<title\b[^>]*>(.*?)</title\s*>|<(meta|link)\b((?:[^>"']|"[^"]*"|'[^']*')*)>"#).unwrap()
+        Regex::new(r#"(?is)<!--.*?-->|<script\b.*?</script\s*>|<title\b[^>]*>(.*?)</title\s*>|<(meta|link)\b((?:[^>"']|"[^"]*"|'[^']*')*)>"#).expect("valid static regex")
     });
     static ATTR: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#).unwrap()
+        Regex::new(r#"(?i)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
+            .expect("valid static regex")
     });
     let mut out = json!({"title":"","og:title":"","og:description":"","og:site_name":"","og:image":"","canonical":""});
     let field = |s: &str| json!(truncate(html_escape::decode_html_entities(s).trim()));
@@ -300,10 +306,9 @@ fn metadata(s: &str) -> Value {
         let Some(attrs) = t.get(3) else { continue };
         let mut a = std::collections::HashMap::new();
         for v in ATTR.captures_iter(attrs.as_str()) {
-            a.insert(
-                v[1].to_ascii_lowercase(),
-                (2..=4).find_map(|i| v.get(i)).unwrap().as_str(),
-            );
+            if let Some(value) = (2..=4).find_map(|i| v.get(i)) {
+                a.insert(v[1].to_ascii_lowercase(), value.as_str());
+            }
         }
         let get = |k: &str| a.get(k).copied().unwrap_or("");
         if t[2].eq_ignore_ascii_case("link") {
@@ -338,9 +343,9 @@ pub async fn inspect(raw: &str) -> Result<Value> {
         s.truncate(s.floor_char_boundary(4096))
     }
     let mut out = metadata(&String::from_utf8_lossy(&b));
-    out.as_object_mut()
-        .unwrap()
-        .extend(json!(m).as_object().unwrap().clone());
+    if let (Value::Object(out), Value::Object(fields)) = (&mut out, json!(m)) {
+        out.extend(fields);
+    }
     Ok(out)
 }
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use super::*;
 const BAD: &str = "invalid or unsupported BMP";
 fn field(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
+    u32::from_le_bytes(b[i..i + 4].try_into().expect("four-byte BMP header field"))
 }
 pub fn inspect(b: &[u8]) -> Result<(u32, u32)> {
     if b.len() < 54

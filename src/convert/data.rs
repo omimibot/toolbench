@@ -76,7 +76,9 @@ fn cells(s: &str) -> Vec<String> {
                 r.push(b.trim().to_owned());
                 b.clear()
             }
-            '\\' if matches!(it.peek(), Some('|' | '\\')) => b.push(it.next().unwrap()),
+            '\\' if matches!(it.peek(), Some('|' | '\\')) => {
+                b.push(it.next().expect("peeked escape character"))
+            }
             _ => b.push(c),
         }
     }
@@ -96,7 +98,7 @@ fn rows(s: &str, f: &str) -> Result<V> {
             rows.push(r.map_err(err)?.iter().map(str::to_owned).collect())
         }
     } else {
-        let sep = regex::Regex::new("^:?-+:?$").unwrap();
+        let sep = regex::Regex::new("^:?-+:?$").expect("valid static regex");
         for (i, line) in s.trim().split('\n').enumerate() {
             let r = cells(line);
             if i == 1 {

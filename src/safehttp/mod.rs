@@ -22,7 +22,7 @@ pub const INVALID: &str = "expected a public HTTP(S) URL on port 80 or 443";
 const FAILED: &str = "invalid or unavailable URL";
 type Result<T> = std::result::Result<T, &'static str>;
 static SPECIAL: LazyLock<Vec<ipnet::IpNet>> = LazyLock::new(|| {
-    "0.0.0.0/8 100.64.0.0/10 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 240.0.0.0/4 2001::/23 2001:db8::/32 2002::/16 3fff::/20".split_whitespace().map(|s|s.parse().unwrap()).collect()
+    "0.0.0.0/8 100.64.0.0/10 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 240.0.0.0/4 2001::/23 2001:db8::/32 2002::/16 3fff::/20".split_whitespace().map(|s|s.parse().expect("valid reserved CIDR")).collect()
 });
 pub fn public(ip: IpAddr) -> bool {
     let ip = ip.to_canonical();
@@ -39,7 +39,7 @@ fn authority(raw: &str) -> Result<&str> {
         .filter(|(scheme, _)| {
             scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
         })
-        .map(|(_, s)| s.split(['/', '?', '#']).next().unwrap())
+        .map(|(_, s)| s.split(['/', '?', '#']).next().unwrap_or_default())
         .ok_or(INVALID)
 }
 fn syntax(raw: &str, local: bool) -> Result<(Url, Option<IpAddr>)> {
@@ -49,7 +49,7 @@ fn syntax(raw: &str, local: bool) -> Result<(Url, Option<IpAddr>)> {
     let auth = authority(raw)?;
     // Go rejects malformed escapes in paths and fragments, but retains raw queries.
     let (base, fragment) = raw.split_once('#').unwrap_or((raw, ""));
-    let path = base.split('?').next().unwrap();
+    let path = base.split('?').next().unwrap_or_default();
     for part in [path, fragment] {
         if part.split('%').skip(1).any(|s| {
             !s.as_bytes()
@@ -94,7 +94,11 @@ fn syntax(raw: &str, local: bool) -> Result<(Url, Option<IpAddr>)> {
         return Ok((u, Some(ip.to_canonical())));
     }
     let domain = h.strip_suffix('.').unwrap_or(h);
-    let last = domain.rsplit('.').next().unwrap().to_ascii_lowercase();
+    let last = domain
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if h.len() > 253
         || last == "localhost"
         || last.bytes().all(|b| b.is_ascii_digit())
@@ -198,8 +202,13 @@ pub async fn round_trip(
         .map_err(|_| FAILED)?
         .with_root_certificates(roots)
         .with_no_client_auth();
-    let name = ServerName::try_from(u.host_str().unwrap().trim_matches(['[', ']']).to_owned())
-        .map_err(|_| INVALID)?;
+    let name = ServerName::try_from(
+        u.host_str()
+            .ok_or(INVALID)?
+            .trim_matches(['[', ']'])
+            .to_owned(),
+    )
+    .map_err(|_| INVALID)?;
     let tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg))
         .connect(name, stream)
         .await

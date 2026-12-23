@@ -92,8 +92,11 @@ impl Manager {
             .map_err(|_| "invalid or oversized JSON request")?
             .validated()?;
         if let Some(path) = &self.path {
-            crate::platform::atomic_write::write(path, &serde_json::to_vec_pretty(&p).unwrap())
-                .map_err(|_| "file operation failed")?;
+            crate::platform::atomic_write::write(
+                path,
+                &serde_json::to_vec_pretty(&p).map_err(|_| "invalid policy")?,
+            )
+            .map_err(|_| "file operation failed")?;
         }
         if p.enabled && !st.policy.enabled {
             st.last_interval = Instant::now()

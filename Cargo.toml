@@ -2,6 +2,17 @@
 name = "toolbench"
 version = "0.1.0"
 edition = "2021"
+description = "Local developer and security workbench with an embedded web UI for Linux and Windows"
+license = "MIT"
+repository = "https://github.com/omimibot/toolbench"
+homepage = "https://github.com/omimibot/toolbench"
+readme = "README.md"
+keywords = ["devtools", "workbench", "security", "ctf", "md3"]
+categories = ["command-line-utilities", "development-tools", "web-programming::http-server"]
+
+[lints.cargo]
+# The GitHub repository also serves as the project homepage.
+redundant_homepage = "allow"
 
 [dependencies]
 anyhow = "1"
@@ -52,7 +63,6 @@ ring = "0.17"
 zeroize = { version = "1", features = ["derive"] }
 data-encoding = "2"
 qrcodegen = "1"
-png = { version = "0.18", default-features = false }
 regex = "1"
 regex-syntax = "0.8"
 url = "2"

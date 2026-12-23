@@ -82,7 +82,7 @@ fn plan9() -> [[u8; 3]; 256] {
         let v = i / 16 % 4;
         let gb = (i + 16 + r - v) % 16;
         let c = [r, gb / 4, gb % 4];
-        let d = *c.iter().max().unwrap();
+        let d = c[0].max(c[1]).max(c[2]);
         c.map(|x| (x * 17 * (4 * d + v)).checked_div(d).unwrap_or(17 * v) as u8)
     })
 }

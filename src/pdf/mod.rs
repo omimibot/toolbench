@@ -32,22 +32,23 @@ impl Writer {
         w.obj(1);
         w.buf.extend(b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
         w.obj(2);
-        write!(w.buf, "<< /Type /Pages /Count {n} /Kids [").unwrap();
+        write!(w.buf, "<< /Type /Pages /Count {n} /Kids [").expect("writing to memory cannot fail");
         for i in first..first + n {
-            write!(w.buf, "{i} 0 R ").unwrap()
+            write!(w.buf, "{i} 0 R ").expect("writing to memory cannot fail")
         }
         w.buf.extend(b"] >>\nendobj\n");
         w
     }
     fn obj(&mut self, n: usize) {
         self.offsets[n] = self.buf.len();
-        writeln!(self.buf, "{n} 0 obj").unwrap()
+        writeln!(self.buf, "{n} 0 obj").expect("writing to memory cannot fail")
     }
     fn stream(&mut self, attrs: &str, data: &[u8]) -> usize {
         let n = self.offsets.len();
         self.offsets.push(0);
         self.obj(n);
-        writeln!(self.buf, "<< {attrs} /Length {} >>\nstream", data.len()).unwrap();
+        writeln!(self.buf, "<< {attrs} /Length {} >>\nstream", data.len())
+            .expect("writing to memory cannot fail");
         self.buf.extend(data);
         self.buf.extend(b"\nendstream\nendobj\n");
         n
@@ -55,15 +56,16 @@ impl Writer {
     fn finish(mut self) -> Vec<u8> {
         let start = self.buf.len();
         let n = self.offsets.len();
-        writeln!(self.buf, "xref\n0 {n}\n0000000000 65535 f ").unwrap();
+        writeln!(self.buf, "xref\n0 {n}\n0000000000 65535 f ")
+            .expect("writing to memory cannot fail");
         for off in &self.offsets[1..] {
-            writeln!(self.buf, "{off:010} 00000 n ").unwrap()
+            writeln!(self.buf, "{off:010} 00000 n ").expect("writing to memory cannot fail")
         }
         writeln!(
             self.buf,
             "trailer\n<< /Size {n} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF"
         )
-        .unwrap();
+        .expect("writing to memory cannot fail");
         self.buf
     }
 }
@@ -177,7 +179,7 @@ pub fn stitch(images: &[Vec<u8>], o: Options) -> Result<Vec<u8>> {
         h *= scale;
         let content=w.stream("",format!("q {margin:.6} {margin:.6} {cw:.6} {ch:.6} re W n {a:.6} 0 0 {h:.6} {:.6} {:.6} cm /Im Do Q",(pw-a)/2.,(ph-h)/2.).as_bytes());
         w.obj(i + 3);
-        writeln!(w.buf,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.6} {ph:.6}] /Resources << /XObject << /Im {img} 0 R >> >> /Contents {content} 0 R >>\nendobj").unwrap()
+        writeln!(w.buf,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.6} {ph:.6}] /Resources << /XObject << /Im {img} 0 R >> >> /Contents {content} 0 R >>\nendobj").expect("writing to memory cannot fail")
     }
     Ok(w.finish())
 }

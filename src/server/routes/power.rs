@@ -19,7 +19,8 @@ impl App {
         };
         if !allowed.split(", ").any(|m| req.method() == m) {
             let mut r = send(405, "text/plain; charset=utf-8", "Method Not Allowed\n");
-            r.headers_mut().insert("allow", allowed.parse().unwrap());
+            r.headers_mut()
+                .insert("allow", hyper::header::HeaderValue::from_static(allowed));
             return r;
         }
         let permit = if route.general {

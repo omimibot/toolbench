@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 fn inline(s: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"`[^`]+`|\[[^\]]+\]\([^\s)]+\)|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_")
-            .unwrap()
+            .expect("valid static regex")
     });
     let mut out = String::new();
     let mut last = 0;
@@ -12,7 +12,9 @@ fn inline(s: &str) -> String {
         last = m.end();
         let v = m.as_str();
         if v.starts_with('[') {
-            let (label, link) = v[1..v.len() - 1].split_once("](").unwrap();
+            let (label, link) = v[1..v.len() - 1]
+                .split_once("](")
+                .expect("link pattern includes the delimiter");
             if link.split_once("://").is_some_and(|(s, h)| {
                 (s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
                     && !h.starts_with('/')
@@ -196,7 +198,11 @@ pub(super) fn text(q: &Query) -> Result<Value> {
                 .map(|(i, w)| {
                     if matches!(mode, "pascal" | "title") || mode == "camel" && i > 0 {
                         let mut it = w.chars();
-                        it.next().unwrap().to_uppercase().to_string() + it.as_str()
+                        it.next()
+                            .expect("empty words were filtered out")
+                            .to_uppercase()
+                            .to_string()
+                            + it.as_str()
                     } else {
                         w.into()
                     }

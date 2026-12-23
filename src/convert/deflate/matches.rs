@@ -9,10 +9,13 @@ pub struct Matcher {
     zip: bool,
 }
 fn short(b: &[u8], p: usize) -> usize {
-    (u32::from_le_bytes(b[p..p + 4].try_into().unwrap()).wrapping_mul(2654435761) >> 17) as usize
+    (u32::from_le_bytes(b[p..p + 4].try_into().expect("four-byte match window"))
+        .wrapping_mul(2654435761)
+        >> 17) as usize
 }
 fn long(b: &[u8], p: usize) -> usize {
-    ((u64::from_le_bytes(b[p..p + 8].try_into().unwrap()) << 8).wrapping_mul(58295818150454627)
+    ((u64::from_le_bytes(b[p..p + 8].try_into().expect("eight-byte match window")) << 8)
+        .wrapping_mul(58295818150454627)
         >> 49) as usize
 }
 fn length(b: &[u8], p: usize, t: usize, limit: usize) -> usize {

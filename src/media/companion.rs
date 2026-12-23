@@ -37,7 +37,7 @@ impl Tree {
 #[cfg(unix)]
 impl Drop for Tree {
     fn drop(&mut self) {
-        // The child is the leader of a new process group.
+        // SAFETY: The child PID is the positive ID of its isolated process group.
         unsafe {
             libc::kill(-self.0, libc::SIGKILL);
         }
@@ -53,6 +53,8 @@ impl Tree {
         use std::os::windows::io::FromRawHandle;
         use windows_sys::Win32::System::JobObjects::*;
         // Closing the last handle terminates the companion and its descendants.
+        // SAFETY: The checked job handle is owned once, the zeroed limits are sized
+        // for the requested class and the borrowed child handle remains live.
         unsafe {
             let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if handle.is_null() {
@@ -88,6 +90,8 @@ fn resume(pid: u32) -> Result<()> {
         Foundation::INVALID_HANDLE_VALUE,
         System::{Diagnostics::ToolHelp::*, Threading::*},
     };
+    // SAFETY: Checked handles transfer once to OwnedHandle. The zeroed thread
+    // entry has its size set before the snapshot functions write to it.
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if snapshot == INVALID_HANDLE_VALUE {
@@ -180,7 +184,7 @@ pub(super) async fn run(
     cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_SUSPENDED);
     let mut child = cmd.spawn().map_err(|_| FAILED)?;
     let _tree = Tree::attach(&child)?;
-    let stdout = child.stdout.take().unwrap();
+    let stdout = child.stdout.take().ok_or(FAILED)?;
     let stderr = child.stderr.take();
     let (out, _, status) = tokio::try_join!(
         read(stdout, max, progress),

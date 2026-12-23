@@ -31,9 +31,10 @@ pub(super) fn hash(q: &Query) -> Result<Value> {
     if !expected.is_empty() {
         m["match"] = json!(m
             .as_object()
-            .unwrap()
+            .expect("hash results are an object")
             .values()
-            .any(|s| s.as_str().unwrap().eq_ignore_ascii_case(expected.trim())))
+            .filter_map(Value::as_str)
+            .any(|v| v.eq_ignore_ascii_case(expected.trim())))
     }
     Ok(m)
 }
@@ -43,7 +44,7 @@ pub(super) fn decode_url(s: &str) -> Result<Vec<u8>> {
         let mut spec = URL.specification();
         spec.check_trailing_bits = false;
         spec.ignore = "\r\n".into();
-        spec.encoding().unwrap()
+        spec.encoding().expect("valid base64url alphabet")
     });
     DECODER
         .decode(s.as_bytes())

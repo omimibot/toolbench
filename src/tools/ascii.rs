@@ -107,7 +107,7 @@ fn roundtrip() {
 pub(super) fn go_quote(s: &str) -> String {
     use std::fmt::Write;
     static NONPRINT: std::sync::LazyLock<Regex> =
-        std::sync::LazyLock::new(|| Regex::new(r"[\pC\pZ]").unwrap());
+        std::sync::LazyLock::new(|| Regex::new(r"[\pC\pZ]").expect("valid static regex"));
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -120,12 +120,14 @@ pub(super) fn go_quote(s: &str) -> String {
             '\r' => out += "\\r",
             '\t' => out += "\\t",
             '\x0b' => out += "\\v",
-            '\0'..='\x1f' | '\x7f' => write!(out, "\\x{:02x}", c as u32).unwrap(),
+            '\0'..='\x1f' | '\x7f' => {
+                write!(out, "\\x{:02x}", c as u32).expect("writing to memory cannot fail")
+            }
             _ if !c.is_ascii() && NONPRINT.is_match(c.encode_utf8(&mut [0; 4])) => {
                 if c as u32 <= 0xffff {
-                    write!(out, "\\u{:04x}", c as u32).unwrap()
+                    write!(out, "\\u{:04x}", c as u32).expect("writing to memory cannot fail")
                 } else {
-                    write!(out, "\\U{:08x}", c as u32).unwrap()
+                    write!(out, "\\U{:08x}", c as u32).expect("writing to memory cannot fail")
                 }
             }
             _ => out.push(c),

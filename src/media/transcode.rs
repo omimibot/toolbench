@@ -43,13 +43,17 @@ fn seconds(s: &str) -> Result<f64> {
         return Ok(0.);
     }
     static TIME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^([0-9]{1,9}|[0-9]{2}:[0-5][0-9]:[0-5][0-9])(\.[0-9]{1,6})?$").unwrap()
+        Regex::new(r"^([0-9]{1,9}|[0-9]{2}:[0-5][0-9]:[0-5][0-9])(\.[0-9]{1,6})?$")
+            .expect("valid static regex")
     });
     if !TIME.is_match(s) {
         return Err("expected HH:MM:SS or seconds");
     }
-    Ok(s.split(':')
-        .fold(0., |n, v| n * 60. + v.parse::<f64>().unwrap()))
+    s.split(':').try_fold(0., |n, v| {
+        Ok(n * 60.
+            + v.parse::<f64>()
+                .map_err(|_| "expected HH:MM:SS or seconds")?)
+    })
 }
 fn local(s: &str) -> Result<()> {
     let path = Path::new(s);

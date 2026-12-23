@@ -7,6 +7,7 @@ use windows_sys::Win32::{
 pub(crate) fn rss(h: HANDLE) -> u64 {
     let mut c = PROCESS_MEMORY_COUNTERS::default();
     let size = size_of_val(&c) as u32;
+    // SAFETY: Callers keep the process handle live and c spans exactly size bytes.
     if unsafe { GetProcessMemoryInfo(h, &mut c, size) } == 0 {
         0
     } else {
@@ -15,6 +16,7 @@ pub(crate) fn rss(h: HANDLE) -> u64 {
 }
 fn processes() -> std::io::Result<Vec<(u32, String)>> {
     let mut result = vec![];
+    // SAFETY: The checked snapshot stays open while the sized entry is filled, then closes once.
     unsafe {
         let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if h == INVALID_HANDLE_VALUE {
@@ -51,6 +53,7 @@ impl Ops for Native {
             dwLength: size_of::<MEMORYSTATUSEX>() as u32,
             ..Default::default()
         };
+        // SAFETY: m is writable and dwLength describes the entire structure.
         if unsafe { GlobalMemoryStatusEx(&mut m) } != 0 {
             s.total_bytes = m.ullTotalPhys;
             s.available_bytes = m.ullAvailPhys;
@@ -62,11 +65,13 @@ impl Ops for Native {
         }
         for (pid, name) in processes().unwrap_or_default() {
             for query in [PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_QUERY_INFORMATION] {
+                // SAFETY: OpenProcess validates the numeric PID and access mask. Null is checked below.
                 let h = unsafe { OpenProcess(query | PROCESS_VM_READ, 0, pid) };
                 if h.is_null() {
                     continue;
                 }
                 let rss_bytes = rss(h);
+                // SAFETY: This loop owns the non-null process handle and has finished querying it.
                 unsafe {
                     CloseHandle(h);
                 }
@@ -84,6 +89,7 @@ impl Ops for Native {
         s.finish()
     }
     fn trim_self(&self) {
+        // SAFETY: The current process pseudo-handle is valid and requires no close.
         unsafe {
             EmptyWorkingSet(GetCurrentProcess());
         }
@@ -108,6 +114,7 @@ impl Ops for Native {
                 skipped += 1;
                 continue;
             }
+            // SAFETY: Only successful opens are used and each handle is closed once after trimming.
             unsafe {
                 let h = OpenProcess(
                     PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,

@@ -68,7 +68,12 @@ fn blocks(mut s: &str) -> Result<Vec<pem::Pem>> {
         let i = s.find(&end).ok_or_else(|| anyhow!(err))? + end.len();
         ensure!(
             !s[11..i].contains("-----BEGIN ")
-                && s[i..].split('\n').next().unwrap().trim().is_empty(),
+                && s[i..]
+                    .split('\n')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .is_empty(),
             "{err}"
         );
         list.push(pem::parse(&s[..i]).map_err(|_| anyhow!(err))?);

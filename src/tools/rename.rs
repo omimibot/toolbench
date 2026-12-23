@@ -48,7 +48,7 @@ pub(super) fn reserved(name: &str) -> bool {
     let base = name
         .split('.')
         .next()
-        .unwrap()
+        .unwrap_or_default()
         .trim_end()
         .to_ascii_uppercase();
     matches!(
@@ -72,7 +72,8 @@ fn relative(p: &Path) -> bool {
         .is_some_and(|s| s.split(std::path::MAIN_SEPARATOR).all(valid))
 }
 fn transform(q: &Query, re: Option<&Regex>, name: &str, i: usize, dir: bool) -> Result<String> {
-    static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{(name|ext|n|n:03)\}").unwrap());
+    static PLACE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\{(name|ext|n|n:03)\}").expect("valid static regex"));
     let mut s = name.to_owned();
     if !q.s("find").is_empty() {
         s = if let Some(re) = re {
@@ -115,7 +116,9 @@ fn transform(q: &Query, re: Option<&Regex>, name: &str, i: usize, dir: bool) -> 
                         c.is_whitespace()
                     };
                     if upper {
-                        c.to_uppercase().next().unwrap()
+                        c.to_uppercase()
+                            .next()
+                            .expect("uppercase mapping is nonempty")
                     } else {
                         c
                     }
@@ -230,7 +233,10 @@ fn plan(q: &Query, journal: &Path) -> Result<Batch> {
     })
 }
 fn move_free(from: &Path, to: &Path) -> Result<()> {
-    safe_root(from.parent().unwrap())?;
+    safe_root(
+        from.parent()
+            .ok_or_else(|| anyhow!("missing parent directory"))?,
+    )?;
     ensure!(!link(&from.symlink_metadata()?), "symlink rejected");
     ensure!(
         matches!(to.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
@@ -249,7 +255,11 @@ impl Batch {
                 "unsafe journal path"
             );
             let mut from = self.root.join(&r.before);
-            let mut to = from.with_file_name(r.after.file_name().unwrap());
+            let mut to = from.with_file_name(
+                r.after
+                    .file_name()
+                    .ok_or_else(|| anyhow!("invalid journal filename"))?,
+            );
             if from == to {
                 continue;
             }
@@ -262,7 +272,10 @@ impl Batch {
             {
                 groups.push(vec![])
             }
-            groups.last_mut().unwrap().push((from, to))
+            groups
+                .last_mut()
+                .expect("a sibling group was just selected or created")
+                .push((from, to))
         }
         // Stage siblings together. Apply children first and restore parents first.
         if !undo {
@@ -296,7 +309,9 @@ impl Batch {
         Ok(())
     }
     fn save(&self, path: &Path) -> Result<()> {
-        let dir = path.parent().unwrap();
+        let dir = path
+            .parent()
+            .ok_or_else(|| anyhow!("missing parent directory"))?;
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -341,7 +356,10 @@ impl Renamer {
                     self.pending.as_ref().is_some_and(|p| p.0 == q.s("preview")),
                     "fresh conflict-free preview required"
                 );
-                let (_, request, pending) = self.pending.take().unwrap();
+                let (_, request, pending) = self
+                    .pending
+                    .take()
+                    .ok_or_else(|| anyhow!("missing preview"))?;
                 let batch = plan(&request, path)?;
                 ensure!(batch == pending, "directory changed, preview again");
                 batch.execute(false, || batch.save(path))?;
@@ -370,7 +388,10 @@ impl Renamer {
                         "invalid journal"
                     );
                     let p = b.root.join(&row.after);
-                    safe_root(p.parent().unwrap())?;
+                    safe_root(
+                        p.parent()
+                            .ok_or_else(|| anyhow!("missing parent directory"))?,
+                    )?;
                     let m = p.symlink_metadata()?;
                     ensure!(
                         !link(&m)

@@ -265,7 +265,7 @@ fn ua(s: &str) -> Result<Value> {
             .map(|(_, v)| {
                 v.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '_')
                     .next()
-                    .unwrap()
+                    .unwrap_or_default()
                     .replace('_', ".")
             })
             .unwrap_or_default()
@@ -281,7 +281,7 @@ fn ua(s: &str) -> Result<Value> {
     if let Some(bot) =
         Regex::new(r"(?i)([\w-]*(?:bot|crawler|spider)[\w-]*)(?:/([\d.]+))?")?.captures(s)
     {
-        browser = bot.get(1).unwrap().as_str();
+        browser = bot.get(1).expect("required bot name capture").as_str();
         bv = bot.get(2).map_or("", |m| m.as_str()).into();
         device = "bot";
     } else {
@@ -380,11 +380,11 @@ fn entities(s: &str) -> Result<Value> {
 "mentions"|"hashtags" if m.start()>0&&b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-".contains(&s.as_bytes()[m.start()-1])=>continue,
 "urls"=>v=v.trim_end_matches(['.',',','!','?',':',';',')',']','}']),
 "phones" if !(7..=15).contains(&v.bytes().filter(u8::is_ascii_digit).count())||v.len()==10&&v.as_bytes()[4]==b'-'&&v.as_bytes()[7]==b'-'=>continue,
-"ip"=>{let v=v.trim_matches('.');if let Ok(a)=v.parse::<IpAddr>().or_else(|_|v.parse::<SocketAddr>().map(|s|s.ip())){let v=a.to_string();if seen.insert(v.clone()){groups.get_mut(if a.is_ipv4(){"ipv4"}else{"ipv6"}).unwrap().push(v)}}continue}
+"ip"=>{let v=v.trim_matches('.');if let Ok(a)=v.parse::<IpAddr>().or_else(|_|v.parse::<SocketAddr>().map(|s|s.ip())){let v=a.to_string();if seen.insert(v.clone()){groups.entry(if a.is_ipv4(){"ipv4"}else{"ipv6"}).or_default().push(v)}}continue}
 _=>()
 }
             if seen.insert(v.to_string()) {
-                groups.get_mut(k).unwrap().push(v.to_string())
+                groups.entry(k).or_default().push(v.to_string())
             }
         }
     }

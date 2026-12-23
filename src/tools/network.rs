@@ -153,7 +153,7 @@ async fn dns(h: &str) -> Result<Value> {
             Value::Array(values)
         };
     }
-    if !errors.as_object().unwrap().is_empty() {
+    if errors.as_object().is_some_and(|e| !e.is_empty()) {
         out["errors"] = errors
     }
     Ok(out)
@@ -423,8 +423,14 @@ async fn handshake(h: &str, stream: TcpStream) -> Result<Value> {
         Some(rustls::ProtocolVersion::TLSv1_3) => "TLS 1.3",
         _ => "TLS 1.2",
     };
-    let cipher =
-        format!("{:?}", state.negotiated_cipher_suite().unwrap().suite()).replace("TLS13_", "TLS_");
+    let cipher = format!(
+        "{:?}",
+        state
+            .negotiated_cipher_suite()
+            .ok_or_else(|| anyhow!("missing TLS cipher suite"))?
+            .suite()
+    )
+    .replace("TLS13_", "TLS_");
     let mut out = json!({"version":version,"cipher_suite":cipher,"alpn":String::from_utf8_lossy(state.alpn_protocol().unwrap_or_default()),"verified":inspector.failure.get().is_none(),"chain":chain});
     if let Some(err) = inspector.failure.get() {
         out["verification_error"] = json!(err)

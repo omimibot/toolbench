@@ -155,7 +155,11 @@ fn block(
     let lt = tree(&lit, 15);
     let dt = tree(&dist, 15);
     let head = header(&lt, &dt);
-    let dynamic = head.size() + cost(&lt, &lit).unwrap() + cost(&dt, &dist).unwrap() + extra;
+    let literal_cost = cost(&lt, &lit).expect("tree covers its own frequencies");
+    let dynamic = head.size()
+        + literal_cost
+        + cost(&dt, &dist).expect("tree covers its own frequencies")
+        + extra;
     let fixed_size = if !only && tokens.len() + usize::from(last) < 250 {
         3 + lit
             .iter()
@@ -175,7 +179,7 @@ fn block(
     };
     let mut reuse = false;
     if only {
-        let estimated = cost(&lt, &lit).unwrap() + previous.as_ref().map_or(560, |t| t.header);
+        let estimated = literal_cost + previous.as_ref().map_or(560, |t| t.header);
         let estimated = estimated + (estimated >> 7);
         if stored <= estimated {
             return store(out, previous);
@@ -228,7 +232,9 @@ fn block(
             });
         }
     }
-    let t = previous.as_ref().unwrap();
+    let t = previous
+        .as_ref()
+        .expect("block installed or reused coding tables");
     for token in tokens {
         match token {
             Token::Literal(v) => out.code(t.lit[v as usize]),

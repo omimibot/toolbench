@@ -12,6 +12,7 @@ pub fn hostname() -> String {
         .to_owned()
 }
 pub fn cpus() -> usize {
+    // SAFETY: An empty cpu_set_t is all zeros. The kernel receives its exact writable size.
     unsafe {
         let mut set = std::mem::zeroed();
         if libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), &mut set) == 0 {
@@ -27,7 +28,9 @@ pub fn rss() -> u64 {
         .nth(1)
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(0);
-    pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u64 }
+    // SAFETY: _SC_PAGESIZE is a valid sysconf query with no pointer arguments.
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    pages.saturating_mul(page_size.max(0) as u64)
 }
 pub fn disks(cwd: &str) -> Vec<Value> {
     let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
@@ -43,7 +46,9 @@ pub fn disks(cwd: &str) -> Vec<Value> {
         .filter_map(|path| {
             let dev = fs::metadata(&path).ok()?.dev();
             let p = std::ffi::CString::new(path.as_bytes()).ok()?;
+            // SAFETY: An all-zero libc::statfs is valid storage for the output fields.
             let mut s = unsafe { std::mem::zeroed() };
+            // SAFETY: p is NUL-terminated and s is writable for the duration of statfs.
             if unsafe { libc::statfs(p.as_ptr(), &mut s) } != 0 || !seen.insert(dev) {
                 return None;
             }

@@ -9,8 +9,7 @@ pub fn registry() -> serde_json::Result<serde_json::Value> {
     let js = WEB
         .iter()
         .find(|a| a.route == "/js/registry.js")
-        .unwrap()
-        .body;
+        .map_or("", |a| a.body);
     let array = js
         .split_once("export const workspaces = ")
         .map_or("", |pair| pair.1);

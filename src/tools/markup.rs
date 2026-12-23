@@ -3,7 +3,7 @@ use quick_xml::{escape::unescape, events::Event, Reader};
 use std::sync::LazyLock;
 fn valid_name(name: &str) -> bool {
     static NAME: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[\pL_:][\pL\pN\pM_:.-]*$").unwrap());
+        LazyLock::new(|| Regex::new(r"^[\pL_:][\pL\pN\pM_:.-]*$").expect("valid static regex"));
     NAME.is_match(name) && name.matches(':').count() <= 1
 }
 
@@ -40,7 +40,7 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
         let end = r.buffer_position() as usize;
         let invalid_at = |offset: usize, msg: String, elements, attributes| {
             let prefix = &s[..offset];
-            let column = prefix.rsplit('\n').next().unwrap().len() + 1;
+            let column = prefix.rsplit('\n').next().unwrap_or_default().len() + 1;
             Ok(json!({
                 "valid":false,"elements":elements,"attributes":attributes,
                 "line":line_number(prefix),"column":column,"error":msg
@@ -242,7 +242,8 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
 
 fn round_svg(s: &str, p: usize) -> String {
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?").unwrap()
+        Regex::new(r"[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?")
+            .expect("valid static regex")
     });
     let mut out = String::new();
     let mut last = 0;

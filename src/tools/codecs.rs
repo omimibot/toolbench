@@ -187,7 +187,7 @@ fn convert(b: &[u8], algo: &str, d: bool, fmt: &str, key: &str) -> Result<Vec<u8
             );
             let mut shifts = key.bytes().map(|c| c.to_ascii_uppercase() - 65).cycle();
             letters(b, |n| {
-                let shift = shifts.next().unwrap();
+                let shift = shifts.next().expect("cycling a nonempty key");
                 (n + if d { 26 - shift } else { shift }) % 26
             })
         }
@@ -284,7 +284,7 @@ pub(super) fn url_encode(b: &[u8]) -> String {
         } else if c == 32 {
             out.push('+')
         } else {
-            write!(out, "%{c:02X}").unwrap()
+            write!(out, "%{c:02X}").expect("writing to memory cannot fail")
         }
     }
     out

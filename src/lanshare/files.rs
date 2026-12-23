@@ -18,7 +18,11 @@ pub fn safe(n: &str) -> bool {
         return false;
     }
     let upper = n.to_uppercase();
-    let base = upper.split('.').next().unwrap().trim_end_matches(' ');
+    let base = upper
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
     !matches!(base, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         && !base
             .strip_prefix("COM")
@@ -105,6 +109,7 @@ fn identity(f: &File) -> Result<(u64, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::*;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: f owns the handle throughout the call and info is writable.
     if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
         return Err(BAD.into());
     }
@@ -220,7 +225,7 @@ impl Item {
         }
         Ok(Self {
             folder,
-            info: json!({"Name":name,"ID":random(16),"Folder":folder,"Bytes":total}),
+            info: json!({"Name":name,"ID":random(16)?,"Folder":folder,"Bytes":total}),
             entries,
         })
     }
@@ -263,7 +268,7 @@ pub async fn save(
 ) -> std::result::Result<tempfile::TempPath, u16> {
     check(dir).map_err(|_| 400u16)?;
     let (f, path) = tempfile::Builder::new()
-        .prefix(&format!("{}-", random(16)))
+        .prefix(&format!("{}-", random(16).map_err(|_| 500u16)?))
         .tempfile_in(dir)
         .map_err(|_| 400u16)?
         .into_parts();

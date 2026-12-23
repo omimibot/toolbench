@@ -22,7 +22,7 @@ pub fn tree(freq: &[usize], depth: usize) -> Vec<Code> {
     }
     let mut levels = vec![leaves.clone()];
     for _ in 1..depth {
-        let previous = levels.last().unwrap();
+        let previous = levels.last().expect("levels starts with the leaves");
         let mut merged = Vec::with_capacity(2 * leaves.len());
         let mut i = 0;
         for [a, b] in previous.as_chunks::<2>().0 {
@@ -116,7 +116,12 @@ pub fn header(lit: &[Code], dist: &[Code]) -> Bits {
     let order = [
         16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
     ];
-    let n = order.iter().rposition(|&i| freq[i] > 0).unwrap().max(3) + 1;
+    let n = order
+        .iter()
+        .rposition(|&i| freq[i] > 0)
+        .expect("the end-of-block code has nonzero frequency")
+        .max(3)
+        + 1;
     let mut out = Bits::default();
     out.write(4, 3);
     out.write(lit.len() - 257, 5);

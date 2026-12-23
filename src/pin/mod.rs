@@ -33,8 +33,8 @@ pub fn window(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
     {
         return Err(invalid());
     }
-    let w = u32::from_be_bytes(data[16..20].try_into().unwrap());
-    let h = u32::from_be_bytes(data[20..24].try_into().unwrap());
+    let w = u32::from_be_bytes(data[16..20].try_into().expect("four-byte IHDR width"));
+    let h = u32::from_be_bytes(data[20..24].try_into().expect("four-byte IHDR height"));
     if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) || w * h > 25_000_000 {
         return Err(invalid());
     }
@@ -54,7 +54,11 @@ pub fn window(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
             ])
             .stdin(Stdio::piped())
             .spawn()?;
-        let sent = child.stdin.take().unwrap().write_all(&data);
+        let sent = child
+            .stdin
+            .take()
+            .ok_or_else(|| std::io::Error::other("missing pin input pipe"))
+            .and_then(|mut pipe| pipe.write_all(&data));
         if !child.wait()?.success() {
             return Err(std::io::Error::other("pin window failed"));
         }

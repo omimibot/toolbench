@@ -98,7 +98,7 @@ impl Results {
             row["new"] = x.clone()
         }
         self.add(p, row, false)?;
-        self.rows.last_mut().unwrap()["type"] = json!(kind);
+        self.rows.last_mut().expect("add appended a diff row")["type"] = json!(kind);
         Ok(())
     }
     fn visit(&mut self, p: &str, v: &Value, steps: &[Step]) -> Result<()> {

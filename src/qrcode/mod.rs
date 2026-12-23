@@ -1,5 +1,9 @@
 //! Byte mode, fixed level M. qrcodegen supplies the GF(256) RS blocks,
 //! interleaving, BCH and placement. Score the completed symbols as Go does.
+use image::{
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+    ExtendedColorType, ImageEncoder,
+};
 use qrcodegen::{Mask, QrCode, QrCodeEcc, QrSegment, Version};
 use std::fmt::Write;
 const CAP: [usize; 10] = [14, 26, 42, 62, 84, 106, 122, 152, 180, 213];
@@ -18,7 +22,7 @@ fn matrix(segment: &QrSegment, v: usize, m: u8) -> Vec<bool> {
         Some(Mask::new(m)),
         false,
     )
-    .unwrap();
+    .expect("version chosen from byte-mode capacity table");
     let n = q.size();
     (0..n * n).map(|i| q.get_module(i % n, i / n)).collect()
 }
@@ -58,7 +62,7 @@ pub fn encode(p: &[u8]) -> Result<Code, &'static str> {
     let modules = (0..8)
         .map(|m| matrix(&seg, version, m))
         .min_by_key(|a| penalty(a, 17 + 4 * version))
-        .unwrap();
+        .expect("eight QR masks");
     Ok(Code { version, modules })
 }
 impl Code {
@@ -70,7 +74,8 @@ impl Code {
         );
         for (i, &b) in self.modules.iter().enumerate() {
             if b {
-                write!(out, "M{} {}h1v1h-1z", i % n + 4, i / n + 4).unwrap();
+                write!(out, "M{} {}h1v1h-1z", i % n + 4, i / n + 4)
+                    .expect("writing to memory cannot fail");
             }
         }
         out + r#""/></svg>"#
@@ -92,9 +97,8 @@ impl Code {
             }
         }
         let mut out = vec![];
-        png::Encoder::new(&mut out, size as u32, size as u32)
-            .write_header()
-            .and_then(|mut w| w.write_image_data(&pixels))
+        PngEncoder::new_with_quality(&mut out, CompressionType::Default, FilterType::Adaptive)
+            .write_image(&pixels, size as u32, size as u32, ExtendedColorType::L8)
             .map_err(|_| "invalid QR symbol")?;
         Ok(out)
     }

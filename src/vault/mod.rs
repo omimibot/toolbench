@@ -71,8 +71,8 @@ pub struct Manager {
     delay: u64,
     closed: bool,
 }
-fn id() -> String {
-    data_encoding::HEXLOWER.encode(&random::<16>())
+fn id() -> Result<String> {
+    Ok(data_encoding::HEXLOWER.encode(&random::<16>()?))
 }
 impl Manager {
     pub fn new(path: PathBuf) -> std::io::Result<Self> {
@@ -173,9 +173,9 @@ impl Manager {
     }
     fn save(&mut self, data: Payload) -> Result<()> {
         let mut e = self.env.clone();
-        e.encrypt(&self.session.as_ref().ok_or(SESSION)?.key, &data);
+        e.encrypt(&self.session.as_ref().ok_or(SESSION)?.key, &data)?;
         self.commit(e)?;
-        self.session.as_mut().unwrap().data = data;
+        self.session.as_mut().ok_or(SESSION)?.data = data;
         Ok(())
     }
     pub fn init(&mut self, p: &str) -> Result<()> {
@@ -184,14 +184,14 @@ impl Manager {
         }
         self.authorize(p)?;
         let mut key = Zeroizing::new([0u8; 32]);
-        getrandom::fill(&mut key[..]).expect("OS randomness");
-        let mut e = Envelope::wrap(p, &key[..], self.rounds);
-        e.encrypt(&key[..], &Payload::default());
+        getrandom::fill(&mut key[..]).map_err(|_| "OS randomness unavailable")?;
+        let mut e = Envelope::wrap(p, &key[..], self.rounds)?;
+        e.encrypt(&key[..], &Payload::default())?;
         self.commit(e)
     }
     pub fn unlock(&mut self, p: &str) -> Result<String> {
         let (key, data) = self.decrypt(p, None)?;
-        let token = data_encoding::HEXLOWER.encode(&random::<32>());
+        let token = data_encoding::HEXLOWER.encode(&random::<32>()?);
         let now = Instant::now();
         self.session = Some(Session {
             token: Zeroizing::new(token.clone()),
@@ -207,9 +207,9 @@ impl Manager {
         self.authorize(p)?;
         self.authorize(next)?;
         self.decrypt(p, None)?;
-        let s = self.session.as_ref().unwrap();
-        let mut e = Envelope::wrap(next, &s.key, self.rounds);
-        e.encrypt(&s.key, &s.data);
+        let s = self.session.as_ref().ok_or(SESSION)?;
+        let mut e = Envelope::wrap(next, &s.key, self.rounds)?;
+        e.encrypt(&s.key, &s.data)?;
         self.commit(e)
     }
     pub fn restore(&mut self, t: &str, p: &str, mut e: Envelope) -> Result<()> {
@@ -218,7 +218,7 @@ impl Manager {
         }
         let (key, data) = self.decrypt(p, Some(&e))?;
         self.session = None;
-        e.encrypt(&key, &data);
+        e.encrypt(&key, &data)?;
         self.commit(e)
     }
     pub fn export(&mut self, t: &str) -> Result<&Envelope> {
@@ -249,7 +249,7 @@ impl Manager {
         }
         for a in &mut list {
             a.validate()?;
-            a.id = id()
+            a.id = id()?
         }
         data.accounts.extend(list);
         self.save(data)
@@ -294,9 +294,11 @@ impl Manager {
         if !remove && n.title.is_empty() {
             return Err("enter a note title");
         }
-        n.updated_at = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
+        n.updated_at = OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .map_err(|_| "invalid note timestamp")?;
         if n.id.is_empty() && !remove {
-            n.id = id();
+            n.id = id()?;
             next.notes.push(n.clone())
         } else {
             let i = next

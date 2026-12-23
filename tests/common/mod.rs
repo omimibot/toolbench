@@ -58,8 +58,11 @@ impl Server {
         s
     }
     pub fn exchange(&self, route: &str, headers: &str, body: &str) -> String {
+        self.exchange_with_host(&self.host, route, headers, body)
+    }
+    pub fn exchange_with_host(&self, host: &str, route: &str, headers: &str, body: &str) -> String {
         let mut s = self.connect();
-        write!(s,"{route} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",self.host,body.len()).unwrap();
+        write!(s,"{route} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",body.len()).unwrap();
         let mut response = String::new();
         s.read_to_string(&mut response).unwrap();
         response
@@ -71,7 +74,19 @@ impl Server {
             head.starts_with(&format!("HTTP/1.1 {status} ")),
             "{route}: {head} {data}"
         );
-        for h in ["cache-control: no-store","x-content-type-options: nosniff","referrer-policy: no-referrer","content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'"]{assert!(head.contains(h),"{head}")}
+        for header in [
+            "cache-control: no-store",
+            "x-content-type-options: nosniff",
+            "referrer-policy: no-referrer",
+            concat!(
+                "content-security-policy: default-src 'self'; script-src 'self'; ",
+                "style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; ",
+                "object-src 'none'; frame-src 'none'; frame-ancestors 'none'; ",
+                "base-uri 'none'; form-action 'none'; worker-src 'self'"
+            ),
+        ] {
+            assert!(head.lines().any(|line| line == header), "{head}");
+        }
         data.to_string()
     }
 }

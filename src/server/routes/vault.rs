@@ -166,7 +166,10 @@ impl App {
                 };
                 v
             } else {
-                vault.lock().unwrap()
+                match vault.lock() {
+                    Ok(v) => v,
+                    Err(_) => return internal(),
+                }
             };
             reply(q.execute(&mut guard, &path, get, &token))
         })
