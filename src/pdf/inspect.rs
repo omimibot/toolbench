@@ -192,6 +192,22 @@ impl<'a> Scanner<'a> {
     }
 }
 
+pub fn inspect_file(path: &std::path::Path) -> Result<Value> {
+    use std::io::Read;
+    let limit = MAX_INSPECT as u64;
+    if !path
+        .metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= limit)
+    {
+        return Err("expected one readable regular PDF up to 32 MiB".into());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
+        .map_err(convert::err)?;
+    inspect(&bytes)
+}
+
 pub fn inspect(b: &[u8]) -> Result<Value> {
     let invalid = "expected a PDF up to 32 MiB";
     if b.len() > MAX_INSPECT

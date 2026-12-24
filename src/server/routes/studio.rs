@@ -8,7 +8,7 @@ use http_body_util::{BodyExt, StreamBody};
 use hyper::body::{Bytes, Frame};
 use serde::de::{DeserializeOwned, SeqAccess, Visitor};
 use serde_json::{json, value::RawValue};
-use std::{collections::BTreeMap, io::Read};
+use std::collections::BTreeMap;
 
 const BAD: &str = "invalid or oversized Studio request";
 impl App {
@@ -201,24 +201,14 @@ fn run(path: &str, b: &[u8]) -> Result<Reply> {
             let path = q.take("path", String::new())?;
             let data = q.take("data", None::<String>)?;
             q.end()?;
-            let b = if path.is_empty() {
-                binary(&data.unwrap_or_default())?
+            let report = if path.is_empty() {
+                pdf::inspect(&binary(&data.unwrap_or_default())?)?
+            } else if data.is_some() {
+                return Err("expected one regular PDF up to 32 MiB".into());
             } else {
-                if data.is_some()
-                    || !std::fs::metadata(&path)
-                        .is_ok_and(|m| m.is_file() && m.len() <= pdf::MAX_INSPECT as u64)
-                {
-                    return Err("expected one regular PDF up to 32 MiB".into());
-                }
-                let mut b = vec![];
-                std::fs::File::open(path)
-                    .map_err(err)?
-                    .take(pdf::MAX_INSPECT as u64 + 1)
-                    .read_to_end(&mut b)
-                    .map_err(err)?;
-                b
+                pdf::inspect_file(std::path::Path::new(&path))?
             };
-            json(200, pdf::inspect(&b)?)
+            json(200, report)
         }
         "convert/palette" | "convert/favicon" => {
             let b = binary(&q.take("image", String::new())?)?;

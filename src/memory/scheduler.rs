@@ -62,7 +62,7 @@ impl Manager {
     pub fn new(policy: Policy, path: Option<PathBuf>) -> Self {
         Self {
             state: Mutex::new(State {
-                policy,
+                policy: policy.validated().unwrap_or_default(),
                 stats: Stats::default(),
                 last_interval: Instant::now(),
                 last_auto: None,
@@ -92,11 +92,8 @@ impl Manager {
             .map_err(|_| "invalid or oversized JSON request")?
             .validated()?;
         if let Some(path) = &self.path {
-            crate::platform::atomic_write::write(
-                path,
-                &serde_json::to_vec_pretty(&p).map_err(|_| "invalid policy")?,
-            )
-            .map_err(|_| "file operation failed")?;
+            // Publish only after the temporary file has replaced the old policy.
+            p.save(path)?;
         }
         if p.enabled && !st.policy.enabled {
             st.last_interval = Instant::now()
@@ -106,6 +103,13 @@ impl Manager {
         Ok(())
     }
     pub async fn monitor(self: Arc<Self>) {
+        let (_stop, rx) = tokio::sync::watch::channel(false);
+        self.monitor_until(rx).await;
+    }
+    pub(crate) async fn monitor_until(
+        self: Arc<Self>,
+        mut stop: tokio::sync::watch::Receiver<bool>,
+    ) {
         {
             let mut st = self.state();
             if st.stats.running {
@@ -121,11 +125,13 @@ impl Manager {
             }
         }
         let _running = Running(self.clone());
-        loop {
+        // Finish any in-flight blocking tick before releasing the running guard.
+        while !*stop.borrow() && stop.has_changed().is_ok() {
             let mgr = self.clone();
             let _ = tokio::task::spawn_blocking(move || mgr.tick(Instant::now())).await;
             let delay = Duration::from_secs(self.state().policy.poll_seconds as u64);
             tokio::select! {
+                _ = stop.changed() => break,
                 _ = tokio::time::sleep(delay) => {},
                 _ = self.wake.notified() => {},
             }
@@ -186,7 +192,10 @@ impl Manager {
         let mut actions = vec![format!("runtime_gc{suffix}")];
         let mut notes = vec![];
         if !dry {
-            self.ops.trim_self()
+            if let Err(e) = self.ops.trim_self() {
+                notes.push(e);
+                actions.clear();
+            }
         }
         let (mut trimmed, mut skipped, mut dropped, mut files, mut freed) = (0, 0, false, 0, 0);
         if r.trim_processes.unwrap_or(p.trim_processes) {
@@ -230,7 +239,11 @@ impl Manager {
             self.ops.settle()
         }
         let after = self.ops.snapshot();
-        let reclaimed = after.available_bytes.saturating_sub(before.available_bytes);
+        let reclaimed = if dry {
+            0
+        } else {
+            after.available_bytes.saturating_sub(before.available_bytes)
+        };
         let mut st = self.state();
         st.sample(&after);
         st.id += 1;
@@ -253,6 +266,10 @@ impl Manager {
             "caches_dropped": dropped,
             "actions": actions
         });
+        if dry {
+            // Keep legacy eligibility counts for the desktop history view.
+            result["preview"] = json!({"eligible_processes":trimmed,"eligible_temp_files":files,"eligible_temp_bytes":freed});
+        }
         notes.retain(|n| !n.is_empty());
         if !notes.is_empty() {
             result["notes"] = json!(notes)
@@ -398,6 +415,23 @@ mod tests {
         }
     }
     #[test]
+    fn invalid_initial_policy_disables_automatic_cleanup() {
+        let m = Manager::new(
+            Policy {
+                enabled: true,
+                interval_minutes: i64::MAX,
+                ..Default::default()
+            },
+            None,
+        );
+        let st = m.state();
+        assert!(!st.policy.enabled);
+        assert_eq!(
+            st.policy.interval_minutes,
+            Policy::default().interval_minutes
+        );
+    }
+    #[test]
     fn invalid_updates_do_not_publish() {
         let m = manager("threshold", 95.);
         for patch in [
@@ -421,7 +455,8 @@ mod tests {
     #[tokio::test]
     async fn monitor_wakes_and_stops() {
         let m = Arc::new(manager("threshold", 5.));
-        let handle = tokio::spawn(m.clone().monitor());
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(m.clone().monitor_until(rx));
         for expected in [1, 2] {
             tokio::time::timeout(Duration::from_secs(3), async {
                 while m.state().samples.len() < expected {
@@ -435,8 +470,11 @@ mod tests {
                 m.update(json!({"enabled":false})).unwrap()
             }
         }
-        handle.abort();
-        let _ = handle.await;
+        stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), handle)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!m.state().stats.running)
     }
 }

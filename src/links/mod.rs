@@ -209,6 +209,11 @@ fn clean(raw: &str, platform: &str) -> (String, Vec<String>, Vec<String>) {
     }
     (output, removed, vec![])
 }
+/// Clean a shared link offline using the same rules as the Links workspace.
+pub fn clean_url(input: &str) -> Result<Value> {
+    parse(input, "")
+}
+
 pub fn parse(input: &str, qr: &str) -> Result<Value> {
     let raw = extract(input);
     let u = safehttp::parse(&raw)?;

@@ -17,7 +17,9 @@ pub(crate) mod windows;
 struct Native;
 trait Ops {
     fn snapshot(&self) -> Snapshot;
-    fn trim_self(&self) {}
+    fn trim_self(&self) -> Result<(), String> {
+        Ok(())
+    }
     fn trim(&self, _: &[String], _: bool) -> (usize, usize, String) {
         (0, 0, "working-set trim is Windows-only".into())
     }

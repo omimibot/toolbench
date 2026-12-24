@@ -25,17 +25,23 @@ With no flags, toolbench prints a loopback URL with an available port. Open that
 | Flag | Behavior |
 | --- | --- |
 | `--addr 127.0.0.1:8088` | Choose a fixed port. The default is `127.0.0.1:0`. |
+| `--port 8088` | Set the loopback port. Use `0` for an available port. |
 | `--open` | Open the default browser. Linux uses `xdg-open`. |
 | `--app` | Try a Chrome, Chromium or Edge app window, then the default browser if no launcher starts. |
 | `--no-open` | Override both launch options. |
 | `--autoclean` | Enable background automatic memory cleanup on startup. |
 | `--mem-threshold 80` | Trigger auto-clean when host RAM usage reaches this percentage (`50`–`95`). |
 | `--mem-interval 30` | Run periodic auto-clean every N minutes (`1`–`1440`). |
-| `--clean-now` | Run one memory cleanup pass immediately, print JSON summary and exit. |
+| `--clean-now` | Run once and exit. Redirected output retains the original formatted JSON. |
 | `--dry-run` | Preview `--clean-now` without modifying memory or deleting files. |
-| `--doctor` | Report OS, architecture, Rust compiler version, config directory, companion status and a JSON memory snapshot. |
+| `--doctor` | Report OS, architecture, Rust compiler version, config directory, companion status and memory usage. |
 | `--list-tools` | Print the seven workspaces and their registered tool IDs. |
+| `--clean-link URL` | Print the canonical or cleaned link offline. Quote URLs containing shell characters. |
+| `--inspect-pdf PATH` | Inspect a local PDF up to 32 MiB for page objects, metadata and encryption. |
+| `--json` | Emit compact JSON with `--doctor`, `--list-tools`, `--clean-now`, `--clean-link` or `--inspect-pdf`. |
 | `--version` | Print the version and exit. |
+
+Run `toolbench --help` for usage. Exit codes are `0` for success, `1` for runtime errors and `2` for usage errors.
 
 ## Workspaces
 

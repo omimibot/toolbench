@@ -158,18 +158,23 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
             .map(|p| p.join("Downloads/Toolbench"))
             .unwrap_or_default(),
     );
+    let (stop, rx) = watch::channel(false);
     let expiry = tokio::spawn({
+        let mut shutdown = rx.clone();
         let vault = vault.clone();
         async move {
             loop {
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::select! {
+                    _ = shutdown.changed() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
                 if let Ok(mut v) = vault.try_lock() {
                     v.expire()
                 }
             }
         }
     });
-    let monitor = tokio::spawn(manager.clone().monitor());
+    let monitor = tokio::spawn(manager.clone().monitor_until(rx.clone()));
     let app = Arc::new(App {
         renamer: Default::default(),
         share: Default::default(),
@@ -183,31 +188,34 @@ pub async fn serve(addr: &str, manager: Manager, ready: impl FnOnce(&str)) -> io
         slots: Arc::new(Semaphore::new(4)),
     });
     let mut tasks = JoinSet::new();
-    let (stop, rx) = watch::channel(false);
     ready(&format!("http://{}", app.host));
     let signal = shutdown::signal();
     tokio::pin!(signal);
-    loop {
+    let outcome = loop {
         let accepted = tokio::select! {
-            _ = &mut signal => break,
+            _ = &mut signal => break Ok(()),
             _ = tasks.join_next(), if !tasks.is_empty() => continue,
             accepted = listener.accept() => accepted,
         };
-        let (stream, _) = accepted?;
+        let (stream, _) = match accepted {
+            Ok(conn) => conn,
+            Err(e) => break Err(e),
+        };
         tasks.spawn(connection(stream, app.clone(), rx.clone()));
-    }
+    };
     drop(listener);
-    monitor.abort();
-    expiry.abort();
+    let _ = stop.send(true);
     app.share.stop(true).await;
     app.media.close().await;
     app.vault.lock().unwrap_or_else(|e| e.into_inner()).close();
-    let _ = stop.send(true);
+    let _ = expiry.await;
+    let _ = monitor.await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while tasks.join_next().await.is_some() {}
     })
     .await
-    .map_err(io::Error::other)
+    .map_err(io::Error::other)?;
+    outcome
 }
 
 async fn connection(stream: tokio::net::TcpStream, app: Arc<App>, mut stop: watch::Receiver<bool>) {

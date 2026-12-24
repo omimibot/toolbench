@@ -39,7 +39,11 @@ fn processes() -> std::io::Result<Vec<(u32, String)>> {
             ));
             ok = Process32NextW(h, &mut e)
         }
+        let end = GetLastError();
         CloseHandle(h);
+        if end != ERROR_NO_MORE_FILES {
+            return Err(std::io::Error::from_raw_os_error(end as i32));
+        }
     }
     Ok(result)
 }
@@ -88,11 +92,15 @@ impl Ops for Native {
         }
         s.finish()
     }
-    fn trim_self(&self) {
+    fn trim_self(&self) -> Result<(), String> {
         // SAFETY: The current process pseudo-handle is valid and requires no close.
-        unsafe {
-            EmptyWorkingSet(GetCurrentProcess());
+        if unsafe { EmptyWorkingSet(GetCurrentProcess()) } == 0 {
+            return Err(format!(
+                "Toolbench working-set trim failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
+        Ok(())
     }
     fn settle(&self) {
         std::thread::sleep(Duration::from_millis(120))
@@ -102,7 +110,7 @@ impl Ops for Native {
             Ok(v) => v,
             Err(e) => return (0, 0, format!("process enumeration failed: {e}")),
         };
-        let (mut trimmed, mut skipped) = (0, 0);
+        let (mut trimmed, mut skipped, mut inaccessible, mut failed) = (0, 0, 0, 0);
         for (pid, name) in entries {
             if pid == 0
                 || pid == 4
@@ -122,12 +130,14 @@ impl Ops for Native {
                     pid,
                 );
                 if h.is_null() {
+                    inaccessible += 1;
                     skipped += 1;
                     continue;
                 }
                 if dry || EmptyWorkingSet(h) != 0 {
                     trimmed += 1
                 } else {
+                    failed += 1;
                     skipped += 1
                 }
                 CloseHandle(h);
@@ -137,7 +147,9 @@ impl Ops for Native {
             trimmed,
             skipped,
             if dry {
-                format!("dry run: {trimmed} accessible user processes eligible for working-set trim ({skipped} protected/excluded)")
+                format!("dry run: {trimmed} accessible user processes eligible for working-set trim ({skipped} skipped, including {inaccessible} inaccessible)")
+            } else if failed + inaccessible > 0 {
+                format!("Working-set trim: {inaccessible} processes inaccessible or exited, {failed} EmptyWorkingSet failures.")
             } else {
                 String::new()
             },

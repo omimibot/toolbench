@@ -65,7 +65,7 @@ fn process(entry: fs::DirEntry) -> Option<Process> {
         .next()?
         .parse::<u64>()
         .ok()?
-        * 1024;
+        .checked_mul(1024)?;
     (rss_bytes > 0).then(|| Process {
         pid,
         name: field("Name:").unwrap_or_default().into(),
@@ -74,9 +74,14 @@ fn process(entry: fs::DirEntry) -> Option<Process> {
     })
 }
 const DROP: &str = "/proc/sys/vm/drop_caches";
-fn can_drop() -> bool {
+const ADVICE: &str = "Cache drop needs root and writable /proc/sys/vm/drop_caches. Leave drop_caches disabled for unprivileged cleanup.";
+
+fn cache_control() -> std::io::Result<fs::File> {
     // SAFETY: geteuid takes no arguments and returns the effective UID.
-    (unsafe { libc::geteuid() == 0 }) && fs::OpenOptions::new().write(true).open(DROP).is_ok()
+    if unsafe { libc::geteuid() } != 0 {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    fs::OpenOptions::new().write(true).open(DROP)
 }
 impl Ops for Native {
     fn snapshot(&self) -> Snapshot {
@@ -89,41 +94,48 @@ impl Ops for Native {
             .flatten()
             .filter_map(process)
             .collect();
-        let drop = can_drop();
+        let drop = cache_control().is_ok();
         s.capabilities = json!({"can_trim_processes":false,"can_drop_caches":drop});
         if !drop {
-            s.capabilities["privilege_note"]=json!("Kernel page-cache drop requires root or CAP_SYS_ADMIN; runtime GC and stale temp cleanup work without elevation.")
+            s.capabilities["privilege_note"] = json!(ADVICE)
         }
         s.finish()
     }
-    fn trim_self(&self) {
+    fn trim_self(&self) -> Result<(), String> {
         #[cfg(target_env = "gnu")]
         // SAFETY: glibc accepts zero padding and manages its own allocator locks.
         unsafe {
             libc::malloc_trim(0);
         }
+        Ok(())
     }
     fn settle(&self) {
         std::thread::sleep(Duration::from_millis(120))
     }
     fn drop_caches(&self, level: i64, dry: bool) -> (bool, String) {
+        use std::io::Write;
+        let mut control = match cache_control() {
+            Ok(file) => file,
+            Err(e) => {
+                let mode = if dry {
+                    "dry run: unavailable"
+                } else {
+                    "skipped"
+                };
+                return (false, format!("Cache drop {mode} ({e}). {ADVICE}"));
+            }
+        };
         if dry {
             return (
                 false,
-                if can_drop() {
-                    format!("dry run: would sync and write {level} to {DROP}")
-                } else {
-                    format!("dry run: {DROP} requires root/CAP_SYS_ADMIN (manual: sync && echo {level} | sudo tee {DROP})")
-                },
+                format!("dry run: would sync and write {level} to {DROP}"),
             );
         }
         // SAFETY: sync takes no pointers and has no caller preconditions.
         unsafe { libc::sync() }
-        match fs::write(DROP, format!("{level}\n")) {
+        match control.write_all(format!("{level}\n").as_bytes()) {
             Ok(()) => (true, String::new()),
-            Err(e) => (false, format!(
-                "drop_caches requires root/CAP_SYS_ADMIN ({e}); manual command: sync && echo {level} | sudo tee {DROP}"
-            )),
+            Err(e) => (false, format!("Cache drop failed ({e}). {ADVICE}")),
         }
     }
 }

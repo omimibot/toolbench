@@ -56,6 +56,11 @@ impl Policy {
             .and_then(|p| p.validated().ok())
             .unwrap_or_default()
     }
+    pub(super) fn save(&self, path: &Path) -> Result<(), String> {
+        let data = serde_json::to_vec_pretty(self).map_err(|_| "invalid policy")?;
+        crate::platform::atomic_write::write(path, &data)
+            .map_err(|_| "could not save memory policy".into())
+    }
     pub fn validated(mut self) -> Result<Self, String> {
         if self.mode.is_empty() {
             self.mode = "threshold".into()

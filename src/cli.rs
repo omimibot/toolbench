@@ -5,12 +5,27 @@ use crate::{
 };
 use std::{
     env,
+    io::IsTerminal,
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
-const HELP: &str = "Usage: toolbench [flags]
+const HELP: &str = "Usage: toolbench [server flags] | <command> [--json]
+
+Commands
+  --doctor              Environment and memory diagnostics
+  --list-tools          List workspaces and tool IDs
+  --clean-now           Run one memory cleanup
+  --dry-run             Preview --clean-now without making changes
+  --clean-link URL      Print the canonical or cleaned URL offline
+  --inspect-pdf PATH    Inspect a local PDF (up to 32 MiB)
+  --json                Print compact JSON for the commands above
+  --version             Show version
+  --help, -h            Show usage
+
+Server and window options
+  --port N              Loopback port (0 selects a free port)
   --addr 127.0.0.1:0    Loopback address
   --open                Open default browser
   --app                 Launch standalone browser
@@ -18,15 +33,11 @@ const HELP: &str = "Usage: toolbench [flags]
   --autoclean           Enable background cleanup
   --mem-threshold N     RAM threshold percent (50-95)
   --mem-interval N      Interval in minutes (1-1440)
-  --clean-now           Run cleanup and exit
-  --dry-run             Preview --clean-now
   --pin-window PATH     Controlled pin image
   --pin-opacity N       Pin opacity (20-100)
   --pin-title TITLE     Pin window title
-  --doctor              Environment and memory diagnostics
-  --list-tools          List workspaces and tool IDs
-  --version             Show version
-  --help                Show usage";
+
+Exit codes: 0 success, 1 runtime error, 2 usage error";
 #[derive(Default)]
 struct Flags {
     addr: String,
@@ -34,8 +45,11 @@ struct Flags {
     app: bool,
     no_open: bool,
     auto: bool,
-    threshold: f64,
-    interval: i64,
+    threshold: Option<f64>,
+    interval: Option<i64>,
+    json: bool,
+    link: Option<String>,
+    pdf: Option<String>,
     clean: bool,
     dry: bool,
     pin: Option<String>,
@@ -79,15 +93,35 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Flags, String> {
                 f.help = true;
                 break;
             }
+            "port" => {
+                let port = val()?
+                    .parse::<u16>()
+                    .map_err(|_| "invalid --port: expected 0–65535")?;
+                f.addr = format!("127.0.0.1:{port}");
+            }
+            "json" => f.json = boolean()?,
+            "clean-link" | "inspect-pdf" => {
+                let input = val()?;
+                if input.is_empty() || (v.is_none() && input.starts_with("--")) {
+                    return Err(format!("missing value for --{k}"));
+                }
+                if k == "clean-link" {
+                    f.link = Some(input)
+                } else {
+                    f.pdf = Some(input)
+                }
+            }
             "addr" => f.addr = val()?,
             "open" => f.open = boolean()?,
             "no-open" => f.no_open = boolean()?,
             "app" => f.app = boolean()?,
             "autoclean" => f.auto = boolean()?,
             "mem-threshold" => {
-                f.threshold = val()?.parse().map_err(|_| "invalid --mem-threshold")?
+                f.threshold = Some(val()?.parse().map_err(|_| "invalid --mem-threshold")?)
             }
-            "mem-interval" => f.interval = val()?.parse().map_err(|_| "invalid --mem-interval")?,
+            "mem-interval" => {
+                f.interval = Some(val()?.parse().map_err(|_| "invalid --mem-interval")?)
+            }
             "clean-now" => f.clean = boolean()?,
             "dry-run" => f.dry = boolean()?,
             "pin-window" => f.pin = Some(val()?),
@@ -161,13 +195,8 @@ pub(crate) fn tkinter(script: &str) -> bool {
     let _ = child.wait();
     false
 }
-fn doctor() {
-    println!(
-        "OS {} · Arch {} · Rust {}",
-        platform::OS,
-        platform::arch(),
-        env!("RUST_VERSION")
-    );
+fn doctor(json: bool) {
+    use serde_json::json;
     let path = config::policy_path()
         .and_then(|p| p.parent().map(Path::to_owned))
         .unwrap_or_default();
@@ -178,64 +207,197 @@ fn doctor() {
     } else {
         "unavailable"
     };
-    println!("Config directory {} {status}", path.display());
-    for name in ["yt-dlp", "ffmpeg", "reproof", "python3"] {
+    let companions = ["yt-dlp", "ffmpeg", "reproof", "python3"]
+        .map(|name| (name, platform::which(name).map(|p| p.display().to_string())))
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let tk = tkinter("import tkinter");
+    let memory = crate::memory::telemetry();
+    if json {
         println!(
-            "{name} {}",
-            platform::which(name)
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "unavailable".into())
+            "{}",
+            json!({"os":platform::OS,"arch":platform::arch(),"rust":env!("RUST_VERSION"),
+            "config":{"directory":path.display().to_string(),"status":status},
+            "companions":companions,"tkinter":tk,"memory":memory})
         );
+        return;
     }
     println!(
-        "tkinter {}",
-        if tkinter("import tkinter") {
-            "available"
-        } else {
-            "unavailable"
-        }
+        "OS {} · Arch {} · Rust {}",
+        platform::OS,
+        platform::arch(),
+        env!("RUST_VERSION")
     );
-    println!("Memory telemetry\n{}", crate::memory::telemetry())
+    println!("Config directory {} ({status})", path.display());
+    for (name, path) in companions {
+        println!("  {name:<10} {}", path.as_deref().unwrap_or("unavailable"));
+    }
+    println!(
+        "  tkinter    {}",
+        if tk { "available" } else { "unavailable" }
+    );
+    if memory["host_metrics_unknown"] == true {
+        println!("Host memory unavailable");
+    } else {
+        println!(
+            "Memory {}% used · {} bytes available",
+            memory["used_percent"], memory["available_bytes"]
+        );
+    }
+    if let Some(note) = memory["capabilities"]["privilege_note"].as_str() {
+        println!("{note}");
+    }
 }
 fn error(code: u8, e: impl std::fmt::Display) -> u8 {
     eprintln!("{e}");
     code
 }
+fn clean_link(url: &str, json: bool) -> u8 {
+    let report = match crate::links::clean_url(url) {
+        Ok(v) => v,
+        Err(e) => return error(1, e),
+    };
+    if json {
+        println!("{report}");
+    } else if let Some(url) = report["canonical"]
+        .as_str()
+        .or_else(|| report["cleaned"].as_str())
+    {
+        println!("{url}");
+    } else {
+        return error(1, "no cleaned URL");
+    }
+    0
+}
+
+fn inspect_pdf(path: &Path, json: bool) -> u8 {
+    let report = match crate::pdf::inspect_file(path) {
+        Ok(v) => v,
+        Err(e) => return error(1, e),
+    };
+    if json {
+        println!("{report}");
+    } else {
+        println!(
+            "PDF {} · {} pages · {} bytes · encrypted: {}",
+            report["version"].as_str().unwrap_or("?"),
+            report["pages"],
+            report["bytes"],
+            report["encrypted"]
+        );
+        if let Some(info) = report["info"].as_object() {
+            for (key, value) in info {
+                println!("  {key}: {value}");
+            }
+        }
+    }
+    0
+}
+
+fn list_tools(json: bool) -> u8 {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Tool {
+        id: String,
+    }
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Workspace {
+        label: String,
+        id: String,
+        tools: Vec<Tool>,
+    }
+    let spaces = server::assets::registry().and_then(serde_json::from_value::<Vec<Workspace>>);
+    let spaces = match spaces {
+        Ok(v) => v,
+        Err(e) => return error(1, e),
+    };
+    if json {
+        println!("{}", serde_json::json!(spaces));
+        return 0;
+    }
+    for space in spaces {
+        println!("{} ({})", space.label, space.id);
+        for tool in space.tools {
+            println!("  {}", tool.id)
+        }
+    }
+    0
+}
+
+fn clean_now(mgr: &Manager, dry: bool, json: bool) -> u8 {
+    let report = mgr.clean(
+        "cli",
+        CleanRequest {
+            dry_run: dry,
+            ..Default::default()
+        },
+    );
+    if json {
+        println!("{report}");
+    } else if !std::io::stdout().is_terminal() {
+        // Preserve the original pretty JSON contract for redirected output.
+        println!("{report:#}");
+    } else {
+        let label = if dry {
+            "Dry run (eligible only)"
+        } else {
+            "Cleanup"
+        };
+        println!(
+            "{label} · {} processes · {} temporary files ({} bytes)",
+            report["processes_trimmed"], report["temp_files_removed"], report["temp_freed_bytes"]
+        );
+        if !dry {
+            println!(
+                "RAM usage {}% → {}% · {} bytes reclaimed",
+                report["before_used_percent"],
+                report["after_used_percent"],
+                report["reclaimed_bytes"]
+            );
+        }
+        for field in ["actions", "notes"] {
+            for line in report[field]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+            {
+                println!("  {line}");
+            }
+        }
+    }
+    0
+}
+
 pub async fn run() -> u8 {
     let f = match parse(env::args().skip(1)) {
         Ok(f) => f,
         Err(e) => return error(2, e),
     };
     if f.help {
-        return error(0, HELP);
+        println!("{HELP}");
+        return 0;
+    }
+    if f.json || f.link.is_some() || f.pdf.is_some() {
+        let commands = [f.link.is_some(), f.pdf.is_some(), f.doctor, f.list, f.clean];
+        if commands.into_iter().filter(|active| *active).count() != 1
+            || f.version
+            || f.pin.is_some()
+        {
+            return error(2, "choose one supported command (see --help)");
+        }
+    }
+    if let Some(url) = f.link {
+        return clean_link(&url, f.json);
+    }
+    if let Some(path) = f.pdf {
+        return inspect_pdf(Path::new(&path), f.json);
     }
     if f.doctor {
-        doctor();
+        doctor(f.json);
         return 0;
     }
     if f.list {
-        #[derive(serde::Deserialize)]
-        struct Tool {
-            id: String,
-        }
-        #[derive(serde::Deserialize)]
-        struct Workspace {
-            label: String,
-            id: String,
-            tools: Vec<Tool>,
-        }
-        let spaces = server::assets::registry().and_then(serde_json::from_value::<Vec<Workspace>>);
-        let spaces = match spaces {
-            Ok(v) => v,
-            Err(e) => return error(1, e),
-        };
-        for space in spaces {
-            println!("{} ({})", space.label, space.id);
-            for tool in space.tools {
-                println!("  {}", tool.id)
-            }
-        }
-        return 0;
+        return list_tools(f.json);
     }
     if let Some(path) = f.pin {
         return crate::pin::window(Path::new(&path), f.opacity, &f.title)
@@ -245,21 +407,21 @@ pub async fn run() -> u8 {
         println!("toolbench {}", env!("CARGO_PKG_VERSION"));
         return 0;
     }
-    if f.threshold != 0. && !(50.0..=95.0).contains(&f.threshold) {
+    if f.threshold.is_some_and(|n| !(50.0..=95.0).contains(&n)) {
         return error(2, "invalid --mem-threshold: must be between 50 and 95");
     }
-    if !(0..=1440).contains(&f.interval) {
+    if f.interval.is_some_and(|n| !(1..=1440).contains(&n)) {
         return error(2, "invalid --mem-interval: must be between 1 and 1440");
     }
     let path = config::policy_path();
     let mut p = Policy::load(path.as_deref());
     p.enabled |= f.auto;
-    if f.threshold != 0. {
-        p.threshold_percent = f.threshold
+    if let Some(n) = f.threshold {
+        p.threshold_percent = n
     }
-    if f.interval != 0 {
-        p.interval_minutes = f.interval;
-        if f.threshold != 0. {
+    if let Some(n) = f.interval {
+        p.interval_minutes = n;
+        if f.threshold.is_some() {
             p.mode = "both".into()
         } else if f.auto {
             p.mode = "interval".into()
@@ -267,17 +429,7 @@ pub async fn run() -> u8 {
     }
     let mgr = Manager::new(p, path);
     if f.clean {
-        println!(
-            "{:#}",
-            mgr.clean(
-                "cli",
-                CleanRequest {
-                    dry_run: f.dry,
-                    ..Default::default()
-                }
-            )
-        );
-        return 0;
+        return clean_now(&mgr, f.dry, f.json);
     }
     server::serve(&f.addr, mgr, |url| {
         println!("{url}");
