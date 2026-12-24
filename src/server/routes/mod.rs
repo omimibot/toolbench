@@ -36,7 +36,7 @@ impl App {
                 true,
                 "notes/delete" | "init" | "unlock" | "lock" | "password" | "accounts"
                 | "accounts/delete" | "hotp/next" | "import/preview" | "import/commit" | "qr"
-                | "backup/export" | "backup/import",
+                | "backup/export" | "backup/import" | "export/migration" | "export/uri",
             )
             | (
                 false,

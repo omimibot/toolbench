@@ -242,17 +242,57 @@ impl Manager {
             .collect::<Vec<_>>();
         Ok(json!({"accounts":entries,"server_time":now}))
     }
-    pub fn add(&mut self, t: &str, mut list: Vec<Account>) -> Result<()> {
-        let mut data = self.session(t, true)?.data.clone();
-        if list.is_empty() || data.accounts.len() + list.len() > 2000 {
+    pub fn migration_uri(&mut self, t: &str, ids: &[String]) -> Result<String> {
+        let data = &self.session(t, true)?.data;
+        let wanted: HashSet<_> = ids.iter().collect();
+        if wanted.len() != ids.len() || ids.len() > 100 {
             return Err(INVALID);
         }
-        for a in &mut list {
-            a.validate()?;
-            a.id = id()?
+        let selected: Vec<_> = data
+            .accounts
+            .iter()
+            .filter(|a| wanted.contains(&a.id))
+            .collect();
+        if selected.len() != ids.len() {
+            return Err("account not found");
         }
-        data.accounts.extend(list);
-        self.save(data)
+        crate::auth2fa::migration_uri(&selected)
+    }
+    pub fn add(&mut self, t: &str, list: Vec<Account>) -> Result<()> {
+        self.import(t, list).map(|_| ())
+    }
+    pub fn import(&mut self, t: &str, list: Vec<Account>) -> Result<usize> {
+        let mut data = self.session(t, true)?.data.clone();
+        if list.is_empty() || list.len() > 2000 {
+            return Err(INVALID);
+        }
+        let before = data.accounts.len();
+        for mut a in list {
+            a.validate_import()?;
+            // Ignore the moving counter so reimporting an older HOTP URI
+            // cannot create a second copy with a rolled-back counter.
+            if data.accounts.iter().any(|b| {
+                a.kind == b.kind
+                    && a.name == b.name
+                    && a.issuer == b.issuer
+                    && a.algorithm == b.algorithm
+                    && a.digits == b.digits
+                    && (a.kind == "hotp" || a.period == b.period)
+                    && bool::from(a.secret.ct_eq(&b.secret))
+            }) {
+                continue;
+            }
+            if data.accounts.len() >= 2000 {
+                return Err("vault account limit reached");
+            }
+            a.id = id()?;
+            data.accounts.push(a);
+        }
+        let added = data.accounts.len() - before;
+        if added > 0 {
+            self.save(data)?;
+        }
+        Ok(added)
     }
     fn find(&mut self, t: &str, id: &str) -> Result<(&Payload, usize)> {
         let data = &self.session(t, true)?.data;
@@ -280,7 +320,7 @@ impl Manager {
         if a.kind != "hotp" {
             return Err(INVALID);
         }
-        a.counter = a.counter.checked_add(1).ok_or(INVALID)?;
+        a.counter = a.counter.checked_add(1).ok_or("HOTP counter exhausted")?;
         let code = d.accounts[i].code(0);
         self.save(next)?;
         Ok(code)
@@ -357,6 +397,24 @@ mod tests {
         assert_eq!(v.codes(&t), Err(SESSION));
         v.close();
         assert_eq!(v.unlock("pw"), Err(BUSY));
+    }
+    #[test]
+    fn hotp_exhaustion_does_not_wrap_or_write() -> Result<()> {
+        let mut vault = fast(PathBuf::new());
+        vault.init("pw")?;
+        let token = vault.unlock("pw")?;
+        let list =
+            crate::auth2fa::preview("otpauth://hotp/demo?secret=MY&counter=18446744073709551615")?;
+        vault.add(&token, list)?;
+        let id = vault.session(&token, false)?.data.accounts[0].id.clone();
+        let before = vault.env.clone();
+        assert!(vault.next(&token, &id).is_err());
+        assert!(vault.env == before);
+        assert_eq!(
+            vault.session(&token, false)?.data.accounts[0].counter,
+            u64::MAX
+        );
+        Ok(())
     }
     #[test]
     fn durable_hotp_and_restore() {

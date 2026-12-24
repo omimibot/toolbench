@@ -110,15 +110,15 @@ impl Envelope {
         Ok((key, data))
     }
     pub(super) fn encrypt(&mut self, key: &[u8], data: &Payload) -> Result<()> {
-        let b = if data.notes.is_empty() {
-            serde_json::to_vec(&data.accounts)
+        // Keep even a partially serialized payload under a drop guard.
+        let mut plain = Zeroizing::new(Vec::new());
+        if data.notes.is_empty() {
+            serde_json::to_writer(&mut *plain, &data.accounts)
         } else {
-            serde_json::to_vec(data)
-        };
-        self.payload = self.seal(
-            key,
-            Zeroizing::new(b.map_err(|_| "cannot serialize vault")?),
-        )?;
+            serde_json::to_writer(&mut *plain, data)
+        }
+        .map_err(|_| "cannot serialize vault")?;
+        self.payload = self.seal(key, plain)?;
         Ok(())
     }
 }

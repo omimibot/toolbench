@@ -113,7 +113,7 @@ function detect(s) {
   if (/^-----BEGIN CERTIFICATE( REQUEST)?-----/.test(s))
     return ["analyze", "x509", "X.509 Decoder"];
   if (!s) return;
-  if (/^(otpauth|steam):\/\//i.test(s))
+  if (/^(otpauth|otpauth-migration|steam):\/\//i.test(s))
     return ["vault", undefined, "Vault · Add / Import"];
   if (/^[\[{]/.test(s)) {
     try {

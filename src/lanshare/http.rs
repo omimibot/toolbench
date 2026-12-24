@@ -288,6 +288,21 @@ impl Drop for Download {
         self.session.record(self.log.take())
     }
 }
+fn disposition(name: &str) -> String {
+    let fallback: String = name
+        .chars()
+        .map(|c| if c.is_ascii() && c != '%' { c } else { '_' })
+        .collect();
+    let mut value = format!("attachment; filename=\"{fallback}\"");
+    if name != fallback {
+        value.push_str("; filename*=UTF-8''");
+        value.extend(percent_encoding::utf8_percent_encode(
+            name,
+            percent_encoding::NON_ALPHANUMERIC,
+        ));
+    }
+    value
+}
 async fn download(
     s: Arc<Session>,
     ip: String,
@@ -317,23 +332,30 @@ async fn download(
     let mut source = None;
     if !item.folder {
         let copy = item.clone();
-        let Ok(Ok(file)) = spawn_blocking(move || copy.entries[0].open()).await else {
+        let stop = guard.session.stop.child_token();
+        let _cancel = stop.clone().drop_guard();
+        let Ok(Ok((file, digest))) = spawn_blocking(move || copy.download(&stop)).await else {
             return empty(410);
         };
-        let e = &item.entries[0];
-        let range = crate::server::range::select(h, e.size, e.modified);
+        let Some(e) = item.entries.first() else {
+            return empty(410);
+        };
+        let etag = format!("\"{digest}\"");
+        let range = crate::server::range::select(h, e.size, e.modified, &etag, head);
         r = empty(range.status);
         r.headers_mut().extend(range.headers);
+        let (Ok(tag), Ok(hash)) = (etag.parse(), digest.parse()) else {
+            return empty(500);
+        };
+        r.headers_mut().insert("etag", tag);
+        r.headers_mut().insert("x-content-sha256", hash);
+        if range.status == 206 {
+            guard.log["Offset"] = range.offset.into();
+            guard.log["Total"] = e.size.into();
+        }
         source = Some((file, range.offset, range.length))
     }
-    let disposition = if name.is_ascii() {
-        format!("attachment; filename=\"{name}\"")
-    } else {
-        format!(
-            "attachment; filename*=utf-8''{}",
-            percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC)
-        )
-    };
+    let disposition = disposition(&name);
     let Ok(disposition) = disposition.parse() else {
         return empty(400);
     };
@@ -352,7 +374,7 @@ async fn download(
         return r;
     }
     let expected = source.as_ref().map(|v| v.2);
-    if head || expected == Some(0) {
+    if head || r.status() == 304 || expected == Some(0) {
         guard.log["Status"] = "complete".into();
         return r;
     }

@@ -113,8 +113,9 @@ export function mount(el, { signal, prefill }) {
     );
     const panel = $("#panel");
     if (i === 0) {
-      panel.innerHTML = `<input type="search" aria-label="Search accounts" placeholder="Search accounts" id="filter"><div class="vault-list"></div><dialog></dialog>`;
+      panel.innerHTML = `<input type="search" aria-label="Search accounts" placeholder="Search accounts" id="filter"><button class="tonal" id="migration">Export accounts…</button><div class="vault-list"></div><dialog></dialog>`;
       $("#filter").oninput = draw;
+      $("#migration").onclick = migration;
       draw();
     } else if (i === 1) add(panel);
     else if (i === 3) guard(() => notes(panel))();
@@ -158,7 +159,52 @@ export function mount(el, { signal, prefill }) {
       }
     }
   }
+  async function revealUri(path, data, d) {
+    const { uri } = await call(path, data);
+    if (!d.isConnected || !d.open) return;
+    d.innerHTML = `<h2>Authenticator URI</h2><p>This contains unencrypted secrets. Keep it private.</p><label>Exported URI<textarea readonly spellcheck="false" rows="5"></textarea></label><button class="tonal">Select text</button><button class="primary">Close</button>`;
+    d.querySelector("textarea").value = uri;
+    d.querySelector(".tonal").onclick = () =>
+      d.querySelector("textarea").select();
+    d.querySelector(".primary").onclick = () => d.close();
+  }
+  function migration() {
+    const d = $("dialog");
+    d.innerHTML = `<h2>Google Authenticator migration</h2><p>Select up to 100 accounts. Use individual URI export for Steam Guard, 7 digits, custom periods or counters above 2⁶³−1.</p><div class="stack"></div><button class="tonal">Cancel</button><button class="primary" disabled>Reveal migration URI</button>`;
+    const list = d.querySelector(".stack");
+    const submit = d.querySelector(".primary");
+    for (const a of accounts) {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = a.id;
+      box.disabled =
+        a.kind === "steam" ||
+        a.digits === 7 ||
+        (a.kind === "totp" && a.period !== 30) ||
+        BigInt(a.counter) > 9223372036854775807n;
+      label.append(
+        box,
+        [a.issuer, a.name, a.kind.toUpperCase()].filter(Boolean).join(" · "),
+      );
+      list.append(label);
+    }
+    const selected = () =>
+      [...list.querySelectorAll(":checked")].map((b) => b.value);
+    list.onchange = () => {
+      const count = selected().length;
+      submit.disabled = !count || count > 100;
+      submit.textContent = `Reveal migration URI (${count}/100)`;
+    };
+    submit.onclick = guard(() =>
+      revealUri("export/migration", { ids: selected() }, d),
+    );
+    d.querySelector(".tonal").onclick = () => d.close();
+    d.onclose = () => d.replaceChildren();
+    d.showModal();
+  }
   function draw() {
+    $("#migration").hidden = !accounts.length;
     const query = $("#filter").value.toLowerCase();
     const list = $(".vault-list");
     list.replaceChildren();
@@ -170,7 +216,7 @@ export function mount(el, { signal, prefill }) {
       const card = document.createElement("article");
       card.className = "vault-card";
       card.dataset.index = i;
-      card.innerHTML = `<div class="between"><h2>${esc(a.issuer || a.name)}</h2><span class="tag">${a.kind === "steam" ? "Steam Guard" : a.kind.toUpperCase()}</span></div><p>${esc(a.issuer ? a.name : "")}</p><div class="between"><button class="copy" aria-label="Copy code"></button>${a.code ? "<small></small>" : '<button class="primary next">Next</button>'}</div>${a.code ? `<progress aria-label="Seconds remaining" max="${a.period}"></progress>` : `<small>Counter ${esc(a.counter)}</small>`}<div class="between"><button class="tonal qr">Reveal QR</button><button class="warn delete">Delete</button></div>`;
+      card.innerHTML = `<div class="between"><h2>${esc(a.issuer || a.name)}</h2><span class="tag">${a.kind === "steam" ? "Steam Guard" : a.kind.toUpperCase()}</span></div><p>${esc(a.issuer ? a.name : "")}</p><div class="between"><button class="copy" aria-label="Copy code"></button>${a.code ? "<small></small>" : '<button class="primary next">Next</button>'}</div>${a.code ? `<progress aria-label="Seconds remaining" max="${a.period}"></progress>` : `<small>Counter ${esc(a.counter)}</small>`}<div class="between"><button class="tonal qr">Reveal QR</button><button class="tonal uri">Reveal URI</button><button class="warn delete">Delete</button></div>`;
       const { id } = a;
       card.querySelector(".copy").onclick = guard(async () => {
         await navigator.clipboard.writeText(accounts[i].code || hotp.get(id));
@@ -192,6 +238,17 @@ export function mount(el, { signal, prefill }) {
           await poll();
         }
       });
+      card.querySelector(".uri").onclick = guard(async () => {
+        const d = $("dialog");
+        d.onclose = () => d.replaceChildren();
+        d.showModal();
+        try {
+          await revealUri("export/uri", { id }, d);
+        } catch (error) {
+          d.close();
+          throw error;
+        }
+      });
       card.querySelector(".qr").onclick = guard(async () => {
         const d = $("dialog");
         const { image } = await call("qr", { id });
@@ -211,21 +268,25 @@ export function mount(el, { signal, prefill }) {
     tick();
   }
   async function added(path, data) {
-    await call(path, data);
+    const { added, skipped } = await call(path, data);
     if (!session) return;
     show(0);
     await poll();
-    snack("Accounts saved");
+    snack(
+      added == null
+        ? "Accounts saved"
+        : `${added} added · ${skipped} duplicates skipped`,
+    );
   }
   function add(panel) {
-    panel.innerHTML = `<div class="grid"><article><form id="manual"><h2>Manual entry</h2><label>Type<select name="kind"><option value="totp">TOTP</option><option value="hotp">HOTP</option><option value="steam">Steam Guard</option></select></label><label>Account name<input name="name" required></label><label>Issuer<input name="issuer"></label><label>Secret<input name="secret" required type="password" autocomplete="off"></label><label>Encoding<select name="encoding"><option value="base32">Base32</option><option value="base64">Base64</option></select></label><div id="params"></div><button class="primary">Save account</button></form></article><article><form id="import"><h2>Import from URI</h2><label>Authenticator, Steam or Google migration URI<textarea required spellcheck="false" autocomplete="off" name="uri" placeholder="otpauth://…"></textarea></label><button class="tonal">Preview</button></form><div id="preview"></div></article></div>`;
+    panel.innerHTML = `<div class="grid"><article><form id="manual"><h2>Manual entry</h2><label>Type<select name="kind"><option value="totp">TOTP</option><option value="hotp">HOTP</option><option value="steam">Steam Guard</option></select></label><label>Account name<input name="name" required></label><label>Issuer<input name="issuer"></label><label>Secret<input name="secret" required type="password" autocomplete="off"></label><label>Encoding<select name="encoding"><option value="base32">Base32</option><option value="base64">Base64</option></select></label><div id="params"></div><button class="primary">Save account</button></form></article><article><form id="import"><h2>Import accounts</h2><label>Open a Steam maFile<input type="file" accept=".maFile,.json"></label><label>Authenticator, Steam or Google migration URI, or maFile JSON<textarea required spellcheck="false" autocomplete="off" name="uri" placeholder="otpauth://…"></textarea></label><button class="tonal">Preview</button></form><div id="preview"></div></article></div>`;
     const kind = $("[name=kind]");
     kind.onchange = () => {
       $("[name=encoding]").value = kind.value === "steam" ? "base64" : "base32";
       $("#params").innerHTML =
         kind.value === "steam"
           ? ""
-          : `<label>Algorithm<select name="algorithm"><option>SHA1</option><option>SHA256</option><option>SHA512</option></select></label><label>Digits<select name="digits"><option>6</option><option>7</option><option>8</option></select></label>${kind.value === "hotp" ? '<label>Counter<input name="counter" pattern="[0-9]+" required value="0"></label>' : '<label>Period (seconds)<input type="number" min="1" required name="period" value="30"></label>'}`;
+          : `<label>Algorithm<select name="algorithm"><option>SHA1</option><option>SHA256</option><option>SHA512</option></select></label><label>Digits<select name="digits"><option>6</option><option>7</option><option>8</option></select></label>${kind.value === "hotp" ? '<label>Counter<input name="counter" pattern="[0-9]+" required value="0"></label>' : '<label>Period (seconds)<input type="number" min="1" max="86400" required name="period" value="30"></label>'}`;
     };
     kind.onchange();
     form("#manual", (q) =>
@@ -237,10 +298,30 @@ export function mount(el, { signal, prefill }) {
     );
     const preview = $("#preview"),
       input = $("textarea");
-    input.oninput = () => preview.replaceChildren();
+    const picker = $("#import [type=file]");
+    picker.onchange = () => {
+      input.required = !picker.files.length;
+      if (picker.files.length) input.value = "";
+      preview.replaceChildren();
+    };
+    input.oninput = () => {
+      picker.value = "";
+      input.required = true;
+      preview.replaceChildren();
+    };
     form("#import", async ({ uri }) => {
+      const file = picker.files[0];
+      const current = () =>
+        preview.isConnected &&
+        picker.files[0] === file &&
+        (file || input.value === uri);
+      if (file) {
+        if (file.size > 100000) throw Error("Steam maFile is too large");
+        uri = await file.text();
+        if (!current()) return;
+      }
       const { accounts } = await call("import/preview", { uri });
-      if (input.value !== uri || !preview.isConnected) return;
+      if (!current()) return;
       preview.innerHTML = `<div class="scroll"><table><thead><tr><th>Issuer</th><th>Account</th><th>Type</th></tr></thead><tbody>${accounts.map((a, i) => `<tr><td>${esc(a.issuer)}</td><td>${esc(a.name)}</td><td>${a.kind.toUpperCase()}${a.suggestSteam ? `<label><input type="checkbox" value="${i}">Use Steam Guard?</label>` : ""}</td></tr>`).join("")}</tbody></table></div><button class="primary">Import accounts</button>`;
       preview.querySelector("button").onclick = guard(() =>
         added("import/commit", {

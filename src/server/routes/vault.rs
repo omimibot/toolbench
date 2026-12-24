@@ -16,6 +16,8 @@ struct Query {
     #[serde(default)]
     id: String,
     #[serde(default)]
+    ids: Vec<String>,
+    #[serde(default)]
     uri: String,
     #[serde(default)]
     name: String,
@@ -67,7 +69,7 @@ impl Query {
                     .filter(|a| a.suggest_steam)
                     .ok_or(INVALID)?;
                 a.kind = "steam".into();
-                a.validate()?;
+                a.validate_import()?;
             }
             return Ok(list);
         }
@@ -82,7 +84,7 @@ impl Query {
             a.counter = auth2fa::counter(&self.counter)?
         }
         a.secret = auth2fa::decode_secret(&self.secret, &self.encoding)?;
-        a.validate()?;
+        a.validate_import()?;
         Ok(vec![a])
     }
     fn execute(
@@ -105,6 +107,8 @@ impl Query {
             "hotp/next" => return Ok(json!({"code":v.next(t,id)?})),
             "backup/export" => return Ok(json!({"backup":v.export(t)?})),
             "backup/import" => v.restore(t, p, self.backup.clone())?,
+            "export/migration" => return Ok(json!({"uri":v.migration_uri(t,&self.ids)?})),
+            "export/uri" => return Ok(json!({"uri":v.uri(t,id)?})),
             "qr" => return Ok(json!({"image":qrcode::image(&Zeroizing::new(v.uri(t,id)?))?})),
             "notes" if get => return Ok(json!({"notes":v.notes(t)?})),
             "notes" | "notes/delete" => {
@@ -126,7 +130,9 @@ impl Query {
                 if path == "import/preview" {
                     return Ok(json!({"accounts":list.iter().map(redact).collect::<Vec<_>>()}));
                 }
-                v.add(t, list)?
+                let total = list.len();
+                let added = v.import(t, list)?;
+                return Ok(json!({"added":added,"skipped":total-added}));
             }
             _ => unreachable!(),
         }

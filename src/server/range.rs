@@ -7,7 +7,13 @@ pub struct Range {
     pub length: u64,
     pub headers: HeaderMap,
 }
-pub fn select(headers: &HeaderMap, size: u64, modified: SystemTime) -> Range {
+pub fn select(
+    headers: &HeaderMap,
+    size: u64,
+    modified: SystemTime,
+    etag: &str,
+    head: bool,
+) -> Range {
     let mut r = Range {
         status: 200,
         offset: 0,
@@ -27,22 +33,39 @@ pub fn select(headers: &HeaderMap, size: u64, modified: SystemTime) -> Range {
         );
     }
     let get = |key: &str| headers.get(key).and_then(|v| v.to_str().ok());
-    if get("if-modified-since")
-        .and_then(|s| parse_http_date(s).ok())
-        .zip(time)
-        .is_some_and(|(since, modified)| modified <= since)
-    {
-        r.status = 304;
-        r.length = 0;
-        return r;
-    }
     r.headers.insert(
         "accept-ranges",
         hyper::header::HeaderValue::from_static("bytes"),
     );
-    if let Some(s) = get("range").filter(|_| {
-        get("if-range").is_none_or(|v| parse_http_date(v).is_ok_and(|t| Some(t) == time))
-    }) {
+    let unchanged = if headers.contains_key("if-none-match") {
+        headers
+            .get_all("if-none-match")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .any(|v| v == "*" || v.strip_prefix("W/").unwrap_or(v) == etag)
+    } else {
+        get("if-modified-since")
+            .and_then(|s| parse_http_date(s).ok())
+            .zip(time)
+            .is_some_and(|(since, modified)| modified <= since)
+    };
+    if unchanged {
+        r.status = 304;
+        r.length = 0;
+        return r;
+    }
+    let resume = !headers.contains_key("if-range")
+        || (headers.get_all("if-range").iter().count() == 1
+            && get("if-range")
+                .is_some_and(|v| v == etag || parse_http_date(v).is_ok_and(|t| Some(t) == time)));
+    if !head && resume && headers.contains_key("range") {
+        let s = if headers.get_all("range").iter().count() == 1 {
+            get("range").unwrap_or_default()
+        } else {
+            ""
+        };
         match parse(s, size) {
             Some((lo, hi)) if hi > lo => {
                 r.status = 206;
@@ -55,7 +78,6 @@ pub fn select(headers: &HeaderMap, size: u64, modified: SystemTime) -> Range {
                         .expect("numeric byte range"),
                 );
             }
-            _ if size == 0 => {}
             _ => {
                 r.status = 416;
                 r.length = 0;
@@ -72,7 +94,13 @@ pub fn select(headers: &HeaderMap, size: u64, modified: SystemTime) -> Range {
     r
 }
 fn parse(s: &str, size: u64) -> Option<(u64, u64)> {
-    let (a, b) = s.strip_prefix("bytes=")?.trim().split_once('-')?;
+    let (unit, value) = s.split_once('=')?;
+    let (a, b) = value.trim().split_once('-')?;
+    if !unit.eq_ignore_ascii_case("bytes")
+        || !a.bytes().chain(b.bytes()).all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
     if a.is_empty() {
         return Some((size.saturating_sub(b.parse().ok()?), size));
     }
@@ -94,7 +122,7 @@ fn ranges() {
         ("bytes=10-", 416, 0, 0),
     ] {
         h.insert("range", s.parse().unwrap());
-        let r = select(&h, 10, t);
+        let r = select(&h, 10, t, "\"abc\"", false);
         assert_eq!((r.status, r.offset, r.length), (status, start, len))
     }
 }
@@ -104,9 +132,9 @@ fn pre_epoch_file_still_supports_ranges() {
     let modified = SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(1);
     let mut headers = HeaderMap::new();
     headers.insert("range", "bytes=1-2".parse().unwrap());
-    let r = select(&headers, 4, modified);
+    let r = select(&headers, 4, modified, "\"abc\"", false);
     assert_eq!((r.status, r.offset, r.length), (206, 1, 2));
     assert!(!r.headers.contains_key("last-modified"));
     headers.insert("if-range", "Thu, 01 Jan 1970 00:00:00 GMT".parse().unwrap());
-    assert_eq!(select(&headers, 4, modified).status, 200);
+    assert_eq!(select(&headers, 4, modified, "\"abc\"", false).status, 200);
 }

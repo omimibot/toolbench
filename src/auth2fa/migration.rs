@@ -101,3 +101,81 @@ pub(super) fn decode(mut w: &[u8]) -> Result<Vec<Account>> {
     }
     Ok(out)
 }
+
+fn varint(out: &mut Vec<u8>, mut n: u64) {
+    while n >= 128 {
+        out.push(n as u8 | 128);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+fn bytes_field(out: &mut Vec<u8>, field: u8, data: &[u8]) {
+    out.push(field << 3 | 2);
+    varint(out, data.len() as u64);
+    out.extend_from_slice(data);
+}
+
+/// One self-contained Google Authenticator payload. Never silently downgrade
+/// Steam, seven-digit codes or custom periods to ordinary six-digit TOTP.
+pub fn migration_uri(accounts: &[&Account]) -> Result<String> {
+    if !(1..=100).contains(&accounts.len()) {
+        return Err("select 1–100 accounts");
+    }
+    let mut out = Zeroizing::new(Vec::with_capacity(65536));
+    for a in accounts {
+        let mut a = (*a).clone();
+        a.validate()?;
+        if a.kind == "steam"
+            || a.digits == 7
+            || (a.kind == "totp" && a.period != 30)
+            || a.counter > i64::MAX as u64
+        {
+            return Err("unsupported migration settings, use individual account export");
+        }
+        let mut entry = Zeroizing::new(Vec::with_capacity(2048));
+        bytes_field(&mut entry, 1, &a.secret);
+        if a.issuer.is_empty() {
+            bytes_field(&mut entry, 2, a.name.as_bytes());
+        } else {
+            bytes_field(&mut entry, 2, format!("{}:{}", a.issuer, a.name).as_bytes());
+            bytes_field(&mut entry, 3, a.issuer.as_bytes());
+        }
+        let algorithm = match a.algorithm.as_str() {
+            "SHA1" => 1,
+            "SHA256" => 2,
+            "SHA512" => 3,
+            _ => return Err(INVALID),
+        };
+        entry.extend([
+            32,
+            algorithm,
+            40,
+            if a.digits == 8 { 2 } else { 1 },
+            48,
+            if a.kind == "hotp" { 1 } else { 2 },
+        ]);
+        if a.kind == "hotp" {
+            entry.push(56);
+            varint(&mut entry, a.counter);
+        }
+        if out.len() + entry.len() + 16 > 65536 {
+            return Err("migration too large, select fewer accounts");
+        }
+        bytes_field(&mut out, 1, &entry);
+    }
+    // version, batch size, index, random positive int32 batch ID
+    out.extend([16, 1, 24, 1, 32, 0, 40]);
+    varint(
+        &mut out,
+        u64::from(getrandom::u32().map_err(|_| "OS randomness unavailable")? & 0x7fffffff),
+    );
+    let data = Zeroizing::new(BASE64.encode(&out));
+    let uri = format!(
+        "otpauth-migration://offline?data={}",
+        percent_encoding::utf8_percent_encode(&data, percent_encoding::NON_ALPHANUMERIC)
+    );
+    if uri.len() > 100000 {
+        return Err("migration too large, select fewer accounts");
+    }
+    Ok(uri)
+}

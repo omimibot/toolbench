@@ -47,10 +47,11 @@ export function mount(root, { api, signal }) {
       f.Name,
       f.Folder ? "ZIP" : "File",
       fmt(f.Bytes),
+      f.SHA256 || (f.Folder ? "—" : "After first request"),
     ]);
     $("#manifest").innerHTML = table(
-      ["Name", "Type", "Size"],
-      rows.concat(paths.map((x) => [x, "Local", "—"])),
+      ["Name", "Type", "Size", "SHA-256"],
+      rows.concat(paths.map((x) => [x, "Local", "—", "—"])),
     );
     $("#clear").hidden = state.Active || (!paths.length && !rows.length);
   }
@@ -110,13 +111,16 @@ export function mount(root, { api, signal }) {
     $("#log").innerHTML = table(
       ["Time", "Direction", "Remote IP", "Name", "Bytes", "Status"],
       (s.Log || [])
+        .slice()
         .reverse()
         .map((t) => [
           new Date(t.Time).toLocaleTimeString(),
           t.Direction,
           t.IP,
           t.Name,
-          t.Bytes,
+          t.Total == null
+            ? t.Bytes
+            : `${t.Bytes} of ${t.Total} · offset ${t.Offset}`,
           t.Status,
         ]),
     );

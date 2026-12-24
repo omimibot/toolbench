@@ -1,5 +1,6 @@
 mod migration;
 use data_encoding::*;
+pub use migration::migration_uri;
 use ring::hmac;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::{ZeroizeOnDrop, Zeroizing};
@@ -92,13 +93,22 @@ impl Account {
         }
         Ok(())
     }
+    // Legacy vaults may contain nonstandard Steam keys. Enforce the Steam
+    // shared_secret size on new imports without locking out existing vaults.
+    pub fn validate_import(&mut self) -> Result<()> {
+        self.validate()?;
+        if self.kind == "steam" && self.secret.len() != 20 {
+            return Err("Steam Guard requires a 20-byte shared secret");
+        }
+        Ok(())
+    }
     pub fn code(&self, unix: i64) -> String {
         if self.kind != "steam" && !(1..=10).contains(&self.digits) {
             return String::new();
         }
         let c = if self.kind == "hotp" {
             self.counter
-        } else if self.period > 0 {
+        } else if self.period > 0 && unix >= 0 {
             unix as u64 / self.period as u64
         } else {
             return String::new();
@@ -131,6 +141,9 @@ impl Account {
         let mut label = escape(&self.name, true);
         let mut q = std::collections::BTreeMap::new();
         q.insert("secret", BASE32_NOPAD.encode(&self.secret));
+        if self.issuer.is_empty() && self.name.contains(':') {
+            label.insert(0, ':');
+        }
         if !self.issuer.is_empty() {
             label = format!("{}:{label}", escape(&self.issuer, true));
             q.insert("issuer", escape(&self.issuer, false));
@@ -177,22 +190,24 @@ fn escape(s: &str, path: bool) -> String {
 }
 fn decode64(s: &str) -> Result<Vec<u8>> {
     let s = Zeroizing::new(
-        s.replace('-', "+")
-            .replace('_', "/")
-            .replace(['\r', '\n'], ""),
+        s.bytes()
+            .filter(|c| !matches!(c, b'\r' | b'\n'))
+            .map(|c| match c {
+                b'-' => b'+',
+                b'_' => b'/',
+                other => other,
+            })
+            .collect::<Vec<_>>(),
     );
-    let enc = if s.contains('=') {
+    let enc = if s.contains(&b'=') {
         BASE64
     } else {
         BASE64_NOPAD
     };
-    enc.decode(s.as_bytes())
-        .ok()
-        .filter(|b| !b.is_empty())
-        .ok_or(INVALID)
+    enc.decode(&s).ok().filter(|b| !b.is_empty()).ok_or(INVALID)
 }
 pub fn decode_secret(s: &str, encoding: &str) -> Result<Vec<u8>> {
-    let s = Zeroizing::new(s.trim().replace(' ', ""));
+    let s = Zeroizing::new(s.replace(char::is_whitespace, ""));
     if s.len() > 1024 {
         return Err(INVALID);
     }
@@ -210,8 +225,28 @@ pub fn decode_secret(s: &str, encoding: &str) -> Result<Vec<u8>> {
         _ => Err(INVALID),
     }
 }
+#[derive(Deserialize, ZeroizeOnDrop)]
+struct MaFile {
+    #[serde(default)]
+    account_name: String,
+    shared_secret: String,
+}
+fn mafile(s: &str) -> Result<Account> {
+    let file: MaFile = serde_json::from_str(s).map_err(|_| INVALID)?;
+    let mut a = Account::default();
+    a.name = if file.account_name.trim().is_empty() {
+        "Steam Guard".into()
+    } else {
+        file.account_name.clone()
+    };
+    a.kind = "steam".into();
+    a.issuer = "Steam".into();
+    a.secret = decode_secret(&file.shared_secret, "base64")?;
+    a.validate_import()?;
+    Ok(a)
+}
 pub fn parse(s: &str) -> Result<Account> {
-    if s.len() > 8192 {
+    if s.len() > 8192 && !s.trim_start().starts_with('{') {
         return Err(INVALID);
     }
     preview(s)?
@@ -224,6 +259,9 @@ pub fn preview(s: &str) -> Result<Vec<Account>> {
         return Err(INVALID);
     }
     let s = s.trim();
+    if s.starts_with('{') {
+        return Ok(vec![mafile(s)?]);
+    }
     let migration = s.starts_with("otpauth-migration://");
     let (s, fragment) = s.split_once('#').unwrap_or((s, ""));
     if (!migration && (s.len() > 8192 || !fragment.is_empty()))
@@ -241,21 +279,31 @@ pub fn preview(s: &str) -> Result<Vec<Account>> {
     let (s, query) = s.split_once('?').unwrap_or((s, ""));
     let (scheme, rest) = s.split_once("://").ok_or(INVALID)?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    if host.contains(['@', ' ']) || query.contains(';') {
+    if host.contains(['@', ' '])
+        || query.contains(';')
+        || percent_encoding::percent_decode_str(query)
+            .decode_utf8()
+            .is_err()
+    {
         return Err(INVALID);
     }
     let mut fields = std::collections::HashMap::new();
     for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
-        if fields.insert(k.clone(), v).is_some() && (!migration || k == "data") {
+        if fields
+            .insert(k.clone(), Zeroizing::new(v.into_owned()))
+            .is_some()
+            && (!migration || k == "data")
+        {
             return Err(INVALID);
         }
     }
-    let get = |key: &str| fields.get(key).map_or("", |s| s.as_ref());
+    let get = |key: &str| fields.get(key).map_or("", |s| s.as_str());
     if migration {
         if rest != "offline" {
             return Err(INVALID);
         }
-        return migration::decode(&Zeroizing::new(decode64(&get("data").replace(' ', "+"))?));
+        let data = Zeroizing::new(get("data").replace(' ', "+"));
+        return migration::decode(&Zeroizing::new(decode64(&data)?));
     }
     let mut a = Account::default();
     a.name = percent_encoding::percent_decode_str(path)
@@ -263,7 +311,7 @@ pub fn preview(s: &str) -> Result<Vec<Account>> {
         .map_err(|_| INVALID)?
         .into_owned();
     a.issuer = get("issuer").into();
-    let mut secret = get("secret").to_owned();
+    let mut secret = Zeroizing::new(get("secret").to_owned());
     let mut encoding = get("encoding");
     match scheme.to_ascii_lowercase().as_str() {
         "steam" => {
@@ -272,14 +320,30 @@ pub fn preview(s: &str) -> Result<Vec<Account>> {
                 a.issuer = "Steam".into()
             }
             if fields.contains_key("shared_secret") {
-                secret = get("shared_secret").into();
+                if fields.contains_key("secret") || get("shared_secret").is_empty() {
+                    return Err(INVALID);
+                }
+                *secret = get("shared_secret").into();
                 encoding = "base64"
             }
             if secret.is_empty() {
-                secret = rest.into();
+                if fields.contains_key("secret") {
+                    return Err(INVALID);
+                }
+                *secret = percent_encoding::percent_decode_str(rest)
+                    .decode_utf8()
+                    .map_err(|_| INVALID)?
+                    .into_owned();
                 a.name = get("account").into()
             } else if a.name.is_empty() {
-                a.name = host.into()
+                a.name = if host.is_empty() {
+                    get("account").into()
+                } else {
+                    percent_encoding::percent_decode_str(host)
+                        .decode_utf8()
+                        .map_err(|_| INVALID)?
+                        .into_owned()
+                };
             }
             if a.name.is_empty() {
                 a.name = "Steam Guard".into()
@@ -315,14 +379,26 @@ pub fn preview(s: &str) -> Result<Vec<Account>> {
         }
         _ => return Err(INVALID),
     }
-    if a.kind == "steam" {
-        secret = secret.replace(' ', "+");
-        if encoding.is_empty() && decode_secret(&secret, "base32").is_err() {
-            encoding = "base64"
-        }
+    if a.kind == "steam"
+        && (!matches!(a.digits, 0 | 5 | 6)
+            || !matches!(a.period, 0 | 30)
+            || !(a.algorithm.is_empty() || a.algorithm.eq_ignore_ascii_case("SHA1")))
+    {
+        return Err(INVALID);
+    }
+    if a.kind == "steam" && encoding.is_empty() {
+        encoding = if secret.chars().filter(|c| !c.is_whitespace()).count() == 32 {
+            "base32"
+        } else {
+            "base64"
+        };
+    }
+    // Form decoding turns literal '+' in pasted Base64 into spaces.
+    if encoding == "base64" && secret.contains(' ') {
+        secret = Zeroizing::new(secret.replace(' ', "+"));
     }
     a.secret = decode_secret(&secret, encoding)?;
-    a.validate()?;
+    a.validate_import()?;
     Ok(vec![a])
 }
 #[cfg(test)]

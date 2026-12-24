@@ -86,7 +86,7 @@ impl State {
         Ok(())
     }
     fn files(&self) -> Value {
-        array(self.files.iter().map(|i| i.info.clone()).collect())
+        array(self.files.iter().map(|i| i.info()).collect())
     }
 }
 struct Session {
