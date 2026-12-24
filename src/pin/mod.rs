@@ -14,17 +14,36 @@ pub fn window(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
     {
         return Err(invalid());
     }
-    let mut file = std::fs::OpenOptions::new();
-    file.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        file.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = file.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(invalid());
-    }
+    #[cfg(windows)]
+    let file = windows::open(path)?;
+    #[cfg(not(windows))]
+    let file = {
+        let before = path.symlink_metadata()?;
+        let mut options = std::fs::File::options();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let file = options.open(path)?;
+        let now = file.metadata()?;
+        if !now.is_file() || !before.is_file() {
+            return Err(invalid());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if now.dev() != before.dev()
+                || now.ino() != before.ino()
+                || now.nlink() != 1
+                || now.uid() != dir.symlink_metadata()?.uid()
+            {
+                return Err(invalid());
+            }
+        }
+        file
+    };
     let mut data = vec![];
     file.take((16 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 16 << 20
@@ -38,8 +57,14 @@ pub fn window(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
     if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) || w * h > 25_000_000 {
         return Err(invalid());
     }
+    #[cfg(any(windows, target_os = "linux"))]
+    let zoom = env::var("TOOLBENCH_PIN_ZOOM")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(100)
+        .clamp(25, 300);
     #[cfg(windows)]
-    return windows::show(&data, opacity, title);
+    return windows::show(&data, opacity, title, zoom);
     #[cfg(target_os = "linux")]
     {
         use std::io::Write;
@@ -51,6 +76,7 @@ pub fn window(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
                 include_str!("../pin.py"),
                 &opacity.to_string(),
                 title,
+                &zoom.to_string(),
             ])
             .stdin(Stdio::piped())
             .spawn()?;
@@ -60,7 +86,12 @@ pub fn window(path: &Path, opacity: i64, title: &str) -> std::io::Result<()> {
             .ok_or_else(|| std::io::Error::other("missing pin input pipe"))
             .and_then(|mut pipe| pipe.write_all(&data));
         if !child.wait()?.success() {
-            return Err(std::io::Error::other("pin window failed"));
+            let (ok, reason) = capabilities();
+            return Err(std::io::Error::other(if ok {
+                "Tk failed to open the pin image."
+            } else {
+                reason
+            }));
         }
         sent
     }
@@ -77,22 +108,52 @@ pub fn capabilities() -> (bool, &'static str) {
     return (true, "Windows native pin available");
     #[cfg(target_os = "linux")]
     {
-        if ["DISPLAY", "WAYLAND_DISPLAY"]
-            .iter()
-            .all(|k| env::var_os(k).is_none_or(|s| s.is_empty()))
-        {
-            return (false, "No desktop display. Try browser Picture-in-Picture.");
-        }
-        if !crate::cli::tkinter("import tkinter as t; w=t.Tk(); w.withdraw(); w.destroy()") {
-            return (false, "Python 3, Tk and a working display are required.");
-        }
-        (true, "Native pin available via Python Tk")
+        linux_capabilities(
+            ["DISPLAY", "WAYLAND_DISPLAY"]
+                .iter()
+                .any(|key| env::var_os(key).is_some_and(|v| !v.is_empty())),
+            crate::cli::tkinter,
+        )
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     (
         false,
         "Try Document Picture-in-Picture in a supporting browser.",
     )
+}
+#[cfg(target_os = "linux")]
+fn linux_capabilities(display: bool, probe: impl Fn(&str) -> bool) -> (bool, &'static str) {
+    if !display {
+        return (
+            false,
+            "No DISPLAY or WAYLAND_DISPLAY. Start in a desktop session or use Picture-in-Picture.",
+        );
+    }
+    if probe("import tkinter as t; w=t.Tk(); w.withdraw(); w.destroy()") {
+        (true, "Native pin available via Python Tk")
+    } else if !probe("import tkinter") {
+        (
+            false,
+            "Install Python 3 and tkinter (python3-tk), then restart Toolbench.",
+        )
+    } else {
+        (
+            false,
+            "Tk cannot connect. Check DISPLAY and XWayland or use Picture-in-Picture.",
+        )
+    }
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn desktop_diagnostics() {
+    assert!(linux_capabilities(false, |_| panic!("no display"))
+        .1
+        .contains("DISPLAY"));
+    assert!(linux_capabilities(true, |_| false).1.contains("python3-tk"));
+    assert!(linux_capabilities(true, |s| s == "import tkinter")
+        .1
+        .contains("XWayland"));
+    assert!(linux_capabilities(true, |_| true).0);
 }
 fn stage(m: &image::RgbaImage) -> Result<tempfile::TempDir> {
     let b = convert::encode(m, "png", 100)?;
@@ -118,6 +179,17 @@ fn stage(m: &image::RgbaImage) -> Result<tempfile::TempDir> {
     Ok(dir)
 }
 pub fn launch(m: &image::RgbaImage, opacity: i64, title: &str) -> Result<()> {
+    launch_zoomed(m, opacity, title, 100)
+}
+pub(crate) fn launch_zoomed(
+    m: &image::RgbaImage,
+    opacity: i64,
+    title: &str,
+    zoom: i64,
+) -> Result<()> {
+    if !(25..=300).contains(&zoom) {
+        return Err("pin zoom must be 25–300%".into());
+    }
     if !(20..=100).contains(&opacity) {
         return Err("invalid controlled pin path or opacity".into());
     }
@@ -127,6 +199,7 @@ pub fn launch(m: &image::RgbaImage, opacity: i64, title: &str) -> Result<()> {
     }
     let dir = stage(m)?;
     let mut child = Command::new(env::current_exe().map_err(err)?)
+        .env("TOOLBENCH_PIN_ZOOM", zoom.to_string())
         .arg("--pin-window")
         .arg(dir.path().join("image.png"))
         .args(["--pin-opacity", &opacity.to_string(), "--pin-title", title])

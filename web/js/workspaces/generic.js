@@ -31,7 +31,7 @@ const forms = {
       select("to", "To", "yaml csv markdown env toml json") +
       "</div>" +
       input("Source", "Paste structured data") +
-      "<small>Use flat rows for tables and a flat map for .env. YAML and TOML support limited subsets.</small>",
+      "<small>Use equal-width rows for CSV. Quote multiline fields and double embedded quotes. Use a flat map for .env. YAML and TOML support limited subsets.</small>",
     "Convert",
   ],
   cron: [
@@ -128,7 +128,7 @@ const forms = {
   "pdf-inspect": [
     "convert/pdf-inspect",
     source.replace("4 MB", "32 MiB") +
-      "<small>Pages are approximate. Encrypted or compressed metadata may be unavailable.</small>",
+      "<small>Counts visible page objects. Compressed objects and encrypted metadata may be unavailable.</small>",
     "Inspect PDF",
   ],
   svg: [

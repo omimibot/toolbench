@@ -9,6 +9,60 @@ use windows_sys::Win32::{
     System::LibraryLoader::*,
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
+// Keep each directory open without delete sharing until the leaf is locked.
+// Opening the reparse point itself prevents traversal through junctions.
+pub(super) fn open(path: &std::path::Path) -> io::Result<std::fs::File> {
+    use same_file::Handle;
+    use std::{
+        fs::File,
+        os::windows::{
+            fs::{MetadataExt, OpenOptionsExt},
+            io::AsRawHandle,
+        },
+    };
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let invalid = || io::Error::other("pin path changed or contains a reparse point");
+    let dir = path.parent().ok_or_else(invalid)?;
+    let mut guards = Vec::new();
+    for parent in dir.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        let guard = File::options()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(parent)?;
+        let m = guard.metadata()?;
+        if !m.is_dir()
+            || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || (parent == dir && !crate::platform::owned(parent, &m))
+        {
+            return Err(invalid());
+        }
+        guards.push(guard);
+    }
+    let before = path.symlink_metadata()?;
+    let file = File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let now = file.metadata()?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: file owns the live handle and info is writable for this call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if info.nNumberOfLinks != 1
+        || !now.is_file()
+        || !crate::platform::owned(path, &now)
+        || before.len() != now.len()
+        || before.modified()? != now.modified()?
+        || Handle::from_file(file.try_clone()?)? != Handle::from_path(path)?
+    {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
 struct Window {
     info: BITMAPINFO,
     pixels: Vec<u8>,
@@ -119,7 +173,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         0
     }
 }
-pub fn show(data: &[u8], opacity: i64, title: &str) -> io::Result<()> {
+pub fn show(data: &[u8], opacity: i64, title: &str, zoom: i64) -> io::Result<()> {
     let m = crate::convert::decode(data, &Default::default()).map_err(io::Error::other)?;
     let (w, h) = (m.width() as i32, m.height() as i32);
     let state = Window {
@@ -135,7 +189,7 @@ pub fn show(data: &[u8], opacity: i64, title: &str) -> io::Result<()> {
             },
             ..Default::default()
         },
-        scale: Cell::new(1f64.min(1000. / w as f64).min(800. / h as f64)),
+        scale: Cell::new(1f64.min(1000. / w as f64).min(800. / h as f64) * zoom as f64 / 100.),
         opacity: Cell::new(opacity),
     };
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
@@ -209,4 +263,15 @@ pub fn show(data: &[u8], opacity: i64, title: &str) -> io::Result<()> {
         UnregisterClassW(name.as_ptr(), inst);
         result
     }
+}
+
+#[test]
+fn staged_identity() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("image.png");
+    std::fs::write(&path, b"pin")?;
+    drop(open(&path)?);
+    std::fs::hard_link(&path, dir.path().join("link"))?;
+    assert!(open(&path).is_err());
+    Ok(())
 }

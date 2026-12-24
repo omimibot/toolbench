@@ -1,7 +1,8 @@
-use image::{ImageReader, Rgba, RgbaImage as Img};
+use image::{metadata::Orientation, ImageDecoder, ImageReader, Rgba, RgbaImage as Img};
 use std::io::Cursor;
 mod animation;
 mod bmp;
+pub(crate) mod csv;
 pub mod data;
 pub(crate) mod deflate;
 mod icons;
@@ -30,21 +31,60 @@ pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 pub fn inspect(b: &[u8]) -> Result<(u32, u32)> {
+    header(b).map(|(size, _)| size)
+}
+fn header(b: &[u8]) -> Result<((u32, u32), Orientation)> {
     if b.len() > MAX {
         return Err(BOUNDS.into());
     }
     if b.starts_with(b"BM") {
-        return bmp::inspect(b);
+        return Ok((bmp::inspect(b)?, Orientation::NoTransforms));
     }
     let r = reader(b)?;
     if r.format().is_none() {
         return Err("image: unknown format".into());
     }
-    let (w, h) = r.into_dimensions().map_err(err)?;
+    let format = r.format();
+    let mut decoder = r
+        .into_decoder()
+        .map_err(|e| format!("invalid image header: {e}"))?;
+    let (w, h) = decoder.dimensions();
     if !valid(w, h) {
         return Err(BOUNDS.into());
     }
-    Ok((w, h))
+    let orientation = match format {
+        Some(image::ImageFormat::Jpeg) => {
+            if !b.windows(2).any(|v| v == [255, 217]) {
+                return Err("truncated JPEG: missing end marker".into());
+            }
+            decoder.orientation().map_err(err)?
+        }
+        Some(image::ImageFormat::Gif) => {
+            // The frame descriptor has its own dimensions, independent of the canvas.
+            let mut gif = gif::DecodeOptions::new().read_info(b).map_err(err)?;
+            let frame = gif
+                .next_frame_info()
+                .map_err(err)?
+                .ok_or("GIF has no image frame")?;
+            if frame.width == 0
+                || frame.height == 0
+                || u32::from(frame.left) + u32::from(frame.width) > w
+                || u32::from(frame.top) + u32::from(frame.height) > h
+            {
+                return Err("invalid GIF frame dimensions or offset".into());
+            }
+            Orientation::NoTransforms
+        }
+        _ => Orientation::NoTransforms,
+    };
+    let size = match orientation {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (h, w),
+        _ => (w, h),
+    };
+    Ok((size, orientation))
 }
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -97,16 +137,23 @@ impl Options {
     }
 }
 #[derive(Default)]
-pub struct Budget(usize);
+pub struct Budget {
+    encoded: usize,
+    processing: usize,
+}
 impl Budget {
     pub fn reserve(&mut self, b: &[u8], o: &Options) -> Result<(u32, u32)> {
+        if b.len() > (64 << 20) - self.encoded {
+            return Err("combined images exceed 64 MiB".into());
+        }
         let (x, y) = inspect(b)?;
         let (w, h) = o.size((x, y))?;
         let cost = b.len() + 8 * (x * y + w * h) as usize;
-        if cost > (512 << 20) - self.0 {
+        if cost > (512 << 20) - self.processing {
             return Err("aggregate image budget exceeded".into());
         }
-        self.0 += cost;
+        self.processing += cost;
+        self.encoded += b.len();
         Ok((w, h))
     }
 }
@@ -146,11 +193,19 @@ fn sample(m: &Img, x: f64, y: f64) -> Rgba<u8> {
     }))
 }
 pub fn decode(b: &[u8], o: &Options) -> Result<Img> {
-    let (w, h) = o.size(inspect(b)?)?;
+    decode_oriented(b, o).map(|(m, _)| m)
+}
+pub(crate) fn decode_oriented(b: &[u8], o: &Options) -> Result<(Img, bool)> {
+    let (size, orientation) = header(b)?;
+    let (w, h) = o.size(size)?;
     let mut m = if b.starts_with(b"BM") {
         bmp::decode(b)?
     } else {
-        reader(b)?.decode().map_err(err)?.into_rgba8()
+        let mut image = reader(b)?
+            .decode()
+            .map_err(|e| format!("invalid image data: {e}"))?;
+        image.apply_orientation(orientation);
+        image.into_rgba8()
     };
     if o.crop_w > 0 {
         m = image::imageops::crop_imm(
@@ -201,7 +256,7 @@ pub fn decode(b: &[u8], o: &Options) -> Result<Img> {
         m = out
     }
     watermark(&mut m, o)?;
-    Ok(m)
+    Ok((m, orientation != Orientation::NoTransforms))
 }
 fn watermark(m: &mut Img, o: &Options) -> Result<()> {
     let t = &o.watermark_text;

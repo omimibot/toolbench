@@ -1,7 +1,16 @@
 use super::*;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 pub(super) fn run(path: &str, q: &Query) -> Result<Value> {
-    let s = q.s("input").trim();
+    let input = q.s("input");
+    if path == "analyze/entities" {
+        ensure!(input.len() <= 512 << 10, "entity input exceeds 512 KiB");
+    } else {
+        ensure!(
+            input.len() <= 8192,
+            "address, mode or user agent exceeds 8192 bytes"
+        );
+    }
+    let s = input.trim();
     match path {
         "system/mac" => mac(q, s),
         "system/chmod" => chmod(q, s),

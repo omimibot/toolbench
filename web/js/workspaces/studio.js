@@ -57,7 +57,7 @@ export function mount(root, { tool, api, signal }) {
        number("max_width", "Maximum width (px)", 1, 1280, 640) +
        number("max_height", "Maximum height (px)", 1, 1280, 640)
      : batchMode
-       ? select("page_size", "Page size", "auto a4 letter") +
+       ? select("page_size", "Page size", "fit a4 letter") +
          select("orientation", "Orientation", "auto portrait landscape") +
          number("margin_pt", "Margin (pt)", 0, 72, 0) +
          select("fit_mode", "Fit", "contain fill") +
@@ -88,7 +88,7 @@ export function mount(root, { tool, api, signal }) {
            check("flip_vertical", "Flip vertically") +
            check("grayscale", "Grayscale")
  }</div>
- <p>${pin ? "Drag a native pin to move it. Scroll to zoom and press Esc to close." : gif ? "Add 2–30 frames in order. Delays round to 10 ms." : batchMode ? "Pages follow the list order. Fill crops to the margins." : "Crop from the top left before resizing. Set both crop dimensions or leave them blank. Re-encoding removes metadata."}</p>
+ <p>${pin ? "Drag a native pin to move it. Scroll to zoom, use + or − for opacity and press Esc to close." : gif ? "Add 2–30 frames in order. Delays round to 10 ms." : batchMode ? "Fit sizes each page to its image. JPEG orientation is automatic. Fill crops to the margins." : "Crop from the top left before resizing. Set both crop dimensions or leave them blank. Re-encoding removes metadata."}</p>
  <div class="row">${pin ? '<button class="tonal" type="button" id="pip">Browser Picture-in-Picture</button>' : ""}
  <button class="primary" type="submit" disabled>${pin ? "Native OS Always-on-Top" : gif ? "Download GIF" : batchMode ? "Download PDF" : "Convert & download"}</button></div>
  <p role="status"></p></form><div class="result"></div></article></section>`;
@@ -298,7 +298,6 @@ export function mount(root, { tool, api, signal }) {
       } else {
         data.image = await read(items[0].file, signal);
         if (pin) {
-          delete data.zoom;
           await api("pin/native", data);
           status.textContent = "Native pin started";
         } else {

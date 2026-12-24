@@ -48,11 +48,8 @@ pub fn text_pdf(q: Document) -> Result<Vec<u8>> {
         return Err("check text (1 MiB max), mode, page and margins".into());
     }
     let margin = q.margin_pt as i32;
-    let (width, height) = if q.page_size == "letter" {
-        (612, 792)
-    } else {
-        (595, 842)
-    };
+    let (w, h) = if q.page_size == "letter" { LETTER } else { A4 };
+    let (width, height) = (w.round() as i32, h.round() as i32);
     let mut pages = vec![vec![]];
     let mut y = height - margin;
     let mut code = false;

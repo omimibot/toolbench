@@ -55,15 +55,21 @@ fn pem_text(kind: &str, b: &[u8]) -> String {
 }
 fn blocks(mut s: &str) -> Result<Vec<pem::Pem>> {
     let err = "expected PEM certificates or certificate requests";
+    ensure!(s.len() <= 512 << 10, "PEM input exceeds 512 KiB");
     let mut list = vec![];
     s = s.trim();
     while !s.is_empty() {
+        ensure!(list.len() < 256, "PEM input exceeds 256 blocks");
         let tag = s
             .lines()
             .next()
             .and_then(|l| l.strip_prefix("-----BEGIN "))
             .and_then(|l| l.strip_suffix("-----"))
             .ok_or_else(|| anyhow!(err))?;
+        ensure!(
+            !tag.is_empty() && tag.len() <= 64 && tag.is_ascii(),
+            "{err}"
+        );
         let end = format!("-----END {tag}-----");
         let i = s.find(&end).ok_or_else(|| anyhow!(err))? + end.len();
         ensure!(
@@ -214,6 +220,7 @@ fn inspect(q: &Query) -> Result<Value> {
     let bad = "expected one unencrypted RSA, ECDSA or Ed25519 PEM key";
     let block = single(q.s("input"), bad)?;
     let tag = block.tag();
+    ensure!(block.contents().len() <= 16 << 10, "key exceeds 16 KiB");
     let der = public(tag, block.contents()).map_err(|_| anyhow!(bad))?;
     let (_, spki) = SubjectPublicKeyInfo::from_der(&der).map_err(|_| anyhow!(bad))?;
     let (alg, bits) = info(&spki);
@@ -265,6 +272,7 @@ fn certgen(q: &Query) -> Result<Value> {
     };
     let mut sans = vec![];
     for s in names.split(',').map(str::trim) {
+        ensure!(sans.len() < 256, "use up to 256 alternative names");
         if s.parse::<std::net::IpAddr>().is_err() {
             ensure!(s.len() <= 253, "DNS name too long");
             ensure!(

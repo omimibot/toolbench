@@ -218,6 +218,10 @@ pub(super) fn syntax(s: &str, e: serde_json::Error, stream: bool) -> anyhow::Err
     let Some(&c) = line.as_bytes().get(i) else {
         return e.into();
     };
+    let ch = line[line.floor_char_boundary(i)..]
+        .chars()
+        .next()
+        .unwrap_or_default();
     let message = e.to_string();
     let what = message.split(" at line ").next().unwrap_or("");
     let context = match what {
@@ -229,7 +233,7 @@ pub(super) fn syntax(s: &str, e: serde_json::Error, stream: bool) -> anyhow::Err
         "trailing characters" => "after top-level value",
         "trailing comma" if c == b'}' => "looking for beginning of object key string",
         "trailing comma" => "looking for beginning of value",
-        "invalid escape" => return anyhow!("invalid escape sequence `\\{}` in string", c as char),
+        "invalid escape" => return anyhow!("invalid escape sequence `\\{}` in string", ch),
         "expected ident" => {
             let prefix = &line.as_bytes()[..i];
             for word in ["true", "false", "null"] {
@@ -237,7 +241,7 @@ pub(super) fn syntax(s: &str, e: serde_json::Error, stream: bool) -> anyhow::Err
                     if prefix.ends_with(&word.as_bytes()[..n]) {
                         return anyhow!(
                             "invalid character {:?} in literal {word} (expecting {:?})",
-                            c as char,
+                            ch,
                             word.as_bytes()[n] as char
                         );
                     }
@@ -247,7 +251,7 @@ pub(super) fn syntax(s: &str, e: serde_json::Error, stream: bool) -> anyhow::Err
         }
         _ => return e.into(),
     };
-    anyhow!("invalid character {:?} {context}", c as char)
+    anyhow!("invalid character {ch:?} {context}")
 }
 
 pub(super) fn decode(s: &str) -> Result<Value> {

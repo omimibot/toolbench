@@ -43,7 +43,6 @@ adler2 = "2"
 crc32fast = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
-csv = "1"
 httpdate = "1"
 if-addrs = "0.16"
 hostname = "0.4"

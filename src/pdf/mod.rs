@@ -16,6 +16,9 @@ pub struct Options {
     pub width: i64,
     pub height: i64,
 }
+// Text pages round the same point dimensions to their integer layout grid.
+const A4: (f64, f64) = (595.28, 841.89);
+const LETTER: (f64, f64) = (612., 792.);
 struct Writer {
     buf: Vec<u8>,
     offsets: Vec<usize>,
@@ -91,9 +94,11 @@ pub fn stitch(images: &[Vec<u8>], o: Options) -> Result<Vec<u8>> {
     if !(1..=50).contains(&images.len()) {
         return Err("select 1–50 images".into());
     }
-    if !(0..=72).contains(&o.margin_pt)
-        || !(1..=100).contains(&o.quality.unwrap_or(90))
-        || !matches!(o.page_size.as_str(), "" | "auto" | "letter" | "a4")
+    if !(0..=72).contains(&o.margin_pt) {
+        return Err("PDF margin must be 0–72 points".into());
+    }
+    if !(1..=100).contains(&o.quality.unwrap_or(90))
+        || !matches!(o.page_size.as_str(), "" | "auto" | "fit" | "letter" | "a4")
         || !matches!(
             o.orientation.as_str(),
             "" | "auto" | "portrait" | "landscape"
@@ -109,18 +114,22 @@ pub fn stitch(images: &[Vec<u8>], o: Options) -> Result<Vec<u8>> {
         ..Default::default()
     };
     let mut budget = convert::Budget::default();
-    for b in images {
-        budget.reserve(b, &resize)?;
+    for (i, b) in images.iter().enumerate() {
+        budget
+            .reserve(b, &resize)
+            .map_err(|e| format!("image {}: {e}", i + 1))?;
     }
     let mut w = Writer::new(3, images.len());
     for (i, b) in images.iter().enumerate() {
-        let m = convert::decode(b, &resize)?;
+        let (m, oriented) =
+            convert::decode_oriented(b, &resize).map_err(|e| format!("image {}: {e}", i + 1))?;
         let (x, y) = m.dimensions();
         let mut attrs =
             format!("/Type /XObject /Subtype /Image /Width {x} /Height {y} /BitsPerComponent 8");
         let img = if b.starts_with(&[255, 216]) {
             let channels = components(b);
-            let reencode = o.strip_metadata
+            let reencode = oriented
+                || o.strip_metadata
                 || o.quality.is_some()
                 || o.width != 0
                 || o.height != 0
@@ -162,8 +171,8 @@ pub fn stitch(images: &[Vec<u8>], o: Options) -> Result<Vec<u8>> {
         let margin = o.margin_pt as f64;
         let (mut a, mut h) = (x as f64, y as f64);
         let (mut pw, mut ph) = match o.page_size.as_str() {
-            "a4" => (595.28, 841.89),
-            "letter" => (612., 792.),
+            "a4" => A4,
+            "letter" => LETTER,
             _ => (a + 2. * margin, h + 2. * margin),
         };
         if (o.orientation == "landscape" || o.orientation != "portrait" && x > y) != (pw > ph) {

@@ -235,10 +235,15 @@ fn run(path: &str, b: &[u8]) -> Result<Reply> {
             let f = q.take("format", String::new())?;
             let quality = q.take("quality", 90)?;
             let opacity = q.take("opacity", 100)?;
+            let zoom = if path == "pin/native" {
+                q.take("zoom", 100)?
+            } else {
+                100
+            };
             q.take("strip_metadata", false)?;
             let m = convert::decode(&b, &q.rest()?)?;
             if path == "pin/native" {
-                pin::launch(&m, opacity, "Toolbench")?;
+                pin::launch_zoomed(&m, opacity, "Toolbench", zoom)?;
                 json(200, json!({"started":true}))
             } else {
                 let out = convert::encode(&m, &f, quality)?;

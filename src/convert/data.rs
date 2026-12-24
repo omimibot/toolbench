@@ -1,4 +1,4 @@
-use super::{err, Result};
+use super::{csv, err, Result};
 use serde_json::{json, Map, Value as V};
 use std::collections::HashSet;
 const LARGE: &str = "document is too deeply nested or too large to format";
@@ -37,8 +37,9 @@ pub fn convert(from: &str, to: &str, s: &str) -> Result<String> {
     if s.len() > 1 << 20 {
         return Err("input exceeds 1 MiB".into());
     }
+    let s = s.strip_prefix('\u{feff}').unwrap_or(s);
     let v = match from {
-        "json" => serde_json::from_str(s).map_err(|_| "invalid JSON")?,
+        "json" => serde_json::from_str(s).map_err(|e| format!("invalid JSON: {e}"))?,
         "csv" | "markdown" => rows(s, from)?,
         "env" | "toml" => assign(s, from)?,
         "yaml" => yaml(s)?,
@@ -90,12 +91,13 @@ fn cells(s: &str) -> Vec<String> {
 fn rows(s: &str, f: &str) -> Result<V> {
     let mut rows: Vec<Vec<String>> = vec![];
     if f == "csv" {
-        for r in csv::ReaderBuilder::new()
-            .has_headers(false)
-            .from_reader(s.as_bytes())
-            .records()
-        {
-            rows.push(r.map_err(err)?.iter().map(str::to_owned).collect())
+        let input = csv::normalize(s);
+        let mut reader = csv::Reader::new(&input, ',');
+        while let Some(row) = reader.row().map_err(err)? {
+            if rows.len() >= 50001 || (rows.len() + 1) * row.len() > 250000 {
+                return Err("table too large".into());
+            }
+            rows.push(row)
         }
     } else {
         let sep = regex::Regex::new("^:?-+:?$").expect("valid static regex");
@@ -159,24 +161,20 @@ fn table(b: &mut String, v: &V, f: &str) -> Result<()> {
         .as_object()
         .filter(|m| !m.is_empty())
         .ok_or("expected nonempty row maps")?;
+    if a.len() > 50000
+        || first.len() > 2048
+        || a.len().saturating_add(1).saturating_mul(first.len()) > 250000
+        || first.keys().any(|k| k.len() > 1024)
+    {
+        return Err("table too large or column name too long".into());
+    }
     if first.contains_key("") {
         return Err("empty column".into());
     }
     let write = |b: &mut String, r: Vec<String>| -> Result<()> {
         if f == "csv" {
-            for (i, c) in r.iter().enumerate() {
-                if i > 0 {
-                    b.push(',')
-                }
-                if c.contains([',', '"', '\n', '\r'])
-                    || c.starts_with(char::is_whitespace)
-                    || c == "\\."
-                {
-                    *b += &format!("\"{}\"", c.replace('"', "\"\""))
-                } else {
-                    *b += c
-                }
-            }
+            csv::write_row(b, &r);
+            return Ok(());
         } else {
             b.push('|');
             for c in r {

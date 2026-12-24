@@ -1,85 +1,6 @@
 use super::*;
+use crate::convert::csv;
 use std::cmp::Ordering;
-// The csv crate accepts bare quotes. Require quoted fields to close before
-// a delimiter or end of record, including during delimiter detection.
-struct Reader<'a> {
-    s: &'a str,
-    delim: char,
-    line: usize,
-}
-
-impl Reader<'_> {
-    fn row(&mut self) -> Result<Option<Vec<String>>> {
-        while let Some(rest) = self.s.strip_prefix('\n') {
-            self.line += 1;
-            self.s = rest
-        }
-        if self.s.is_empty() {
-            return Ok(None);
-        }
-        let input = self.s;
-        let start_line = self.line;
-        let invalid = |offset: usize, quoted: bool| {
-            let prefix = &input[..offset];
-            let line = start_line + prefix.bytes().filter(|&b| b == 10).count();
-            let column = prefix.rsplit('\n').next().unwrap_or_default().len() + 1;
-            let msg = if quoted {
-                "extraneous or missing \" in quoted-field"
-            } else {
-                "bare \" in non-quoted-field"
-            };
-            if line == start_line {
-                anyhow!("parse error on line {line}, column {column}: {msg}")
-            } else {
-                anyhow!("record on line {start_line}; parse error on line {line}, column {column}: {msg}")
-            }
-        };
-        let mut row = vec![];
-        loop {
-            let mut cell = String::new();
-            if let Some(rest) = self.s.strip_prefix('"') {
-                self.s = rest;
-                loop {
-                    let Some((v, rest)) = self.s.split_once('"') else {
-                        return Err(invalid(input.len(), true));
-                    };
-                    self.line += v.bytes().filter(|&b| b == 10).count();
-                    cell += v;
-                    if let Some(rest) = rest.strip_prefix('"') {
-                        cell.push('"');
-                        self.s = rest;
-                        continue;
-                    }
-                    ensure!(
-                        rest.is_empty() || rest.starts_with([self.delim, '\n']),
-                        invalid(input.len() - rest.len() - 1, true)
-                    );
-                    self.s = rest;
-                    break;
-                }
-            } else {
-                let i = self.s.find([self.delim, '\n']).unwrap_or(self.s.len());
-                let v = &self.s[..i];
-                if let Some(i) = v.find('"') {
-                    return Err(invalid(input.len() - self.s.len() + i, false));
-                }
-                cell += v;
-                self.s = &self.s[i..]
-            }
-            row.push(cell);
-            if let Some(rest) = self.s.strip_prefix(self.delim) {
-                self.s = rest
-            } else {
-                if let Some(rest) = self.s.strip_prefix('\n') {
-                    self.line += 1;
-                    self.s = rest
-                }
-                return Ok(Some(row));
-            }
-        }
-    }
-}
-
 fn number(s: &str) -> Option<f64> {
     s.trim().parse::<f64>().ok().filter(|x| x.is_finite())
 }
@@ -114,22 +35,7 @@ fn export(fmt: &str, h: &[String], rows: &[Vec<String>]) -> Result<String> {
                 .enumerate()
             {
                 if fmt == "csv" {
-                    for (j, s) in row.iter().enumerate() {
-                        if j > 0 {
-                            out.push(',')
-                        }
-                        if s.contains([',', '\n', '\r', '"'])
-                            || s.starts_with(char::is_whitespace)
-                            || s == "\\."
-                        {
-                            out.push('"');
-                            out += &s.replace('"', "\"\"");
-                            out.push('"')
-                        } else {
-                            out += s
-                        }
-                    }
-                    out.push('\n')
+                    csv::write_row(&mut out, row)
                 } else {
                     out += "| ";
                     out += &row
@@ -156,15 +62,8 @@ fn export(fmt: &str, h: &[String], rows: &[Vec<String>]) -> Result<String> {
 }
 
 pub(super) fn csv_explore(q: &Query) -> Result<Value> {
-    let input = q
-        .s("input")
-        .trim_start_matches('\u{feff}')
-        .replace("\r\n", "\n");
-    let reader = |delim| Reader {
-        s: input.strip_suffix('\r').unwrap_or(&input),
-        delim,
-        line: 1,
-    };
+    let input = csv::normalize(q.s("input"));
+    let reader = |delim| csv::Reader::new(&input, delim);
     let bad = "invalid delimiter or header";
     let delim = match q.s("delimiter") {
         "comma" | "," => ',',
@@ -191,15 +90,13 @@ pub(super) fn csv_explore(q: &Query) -> Result<Value> {
                     best = score
                 }
             }
-            pick.ok_or_else(|| anyhow!(bad))?
+            pick.unwrap_or(',')
         }
         _ => bail!(bad),
     };
     let mut r = reader(delim);
     let h = r
-        .row()
-        .ok()
-        .flatten()
+        .row()?
         .filter(|h| h.len() <= 256)
         .ok_or_else(|| anyhow!("expected a header with 1–256 columns"))?;
     let mut seen = HashSet::new();
@@ -220,12 +117,7 @@ pub(super) fn csv_explore(q: &Query) -> Result<Value> {
     let mut rows = vec![];
     let mut total = 0;
     while total < 5000 {
-        let line = r.line;
         let Some(row) = r.row()? else { break };
-        ensure!(
-            row.len() == h.len(),
-            "record on line {line}: wrong number of fields"
-        );
         total += 1;
         if row.iter().enumerate().any(|(i, s)| {
             scope.is_none_or(|x| x == i)
@@ -282,7 +174,7 @@ pub(super) fn csv_explore(q: &Query) -> Result<Value> {
         "total": total,
         "matched": rows.len(),
         "delimiter": delim,
-        "truncated": !r.s.is_empty()
+        "truncated": r.remaining()
     });
     if !q.s("export").is_empty() {
         out["export"] = json!(export(q.s("export"), &h, &rows)?)

@@ -139,13 +139,16 @@ pub fn animated(
         || !(1..=1280).contains(&width)
         || !(1..=1280).contains(&height)
     {
-        return Err("invalid GIF settings or frame count".into());
+        return Err(
+            "GIF needs 2–30 frames, 20–5000 ms delay, 0–65535 repeats and dimensions of 1–1280 px"
+                .into(),
+        );
     }
     let (mut w, mut h) = (0, 0);
     let mut opts = vec![];
     let mut budget = Budget::default();
-    for b in frames {
-        let (a, c) = inspect(b)?;
+    for (i, b) in frames.iter().enumerate() {
+        let (a, c) = inspect(b).map_err(|e| format!("frame {}: {e}", i + 1))?;
         let o = Options {
             width: width.min(a.into()),
             height: height.min(c.into()),
@@ -169,8 +172,13 @@ pub fn animated(
         Repeat::Finite(count as _)
     })
     .map_err(err)?;
-    for (b, o) in frames.iter().zip(opts) {
-        let pixels = dither(&decode(b, &o)?, w, h, &palette);
+    for (i, (b, o)) in frames.iter().zip(opts).enumerate() {
+        let pixels = dither(
+            &decode(b, &o).map_err(|e| format!("frame {}: {e}", i + 1))?,
+            w,
+            h,
+            &palette,
+        );
         let mut frame = indexed(w as _, h as _, &pixels, None);
         frame.palette = Some(palette.as_flattened().to_vec());
         frame.delay = ((delay + 5) / 10) as _;

@@ -19,7 +19,18 @@ struct Bucket {
     rate: f64,
 }
 pub(super) fn logs(q: &Query, ctf: bool) -> Result<Value> {
-    let mut rd = BufReader::new(q.open()?);
+    const MAX_LOG: usize = 64 << 20;
+    let source = if q.s("path").is_empty() {
+        q.open()?
+    } else {
+        let f = regular(q.s("path"))?;
+        ensure!(
+            f.metadata()?.len() <= MAX_LOG as u64,
+            "log file exceeds 64 MiB"
+        );
+        Box::new(f)
+    };
+    let mut rd = BufReader::new(source.take(MAX_LOG as u64 + 1));
     let mut reader: Box<dyn BufRead + '_> = if rd.fill_buf()?.starts_with(&[31, 139]) {
         Box::new(BufReader::new(MultiGzDecoder::new(rd)))
     } else {
@@ -61,15 +72,21 @@ pub(super) fn logs(q: &Query, ctf: bool) -> Result<Value> {
             Regex::new(r#"(?i)sqlmap|nikto|nmap|gobuster|dirbuster|nuclei|masscan"#)?,
         ),
     ];
+    let mut remaining = MAX_LOG;
     let mut buf = vec![];
     loop {
         buf.clear();
         if reader.by_ref().take(2 << 20).read_until(b'\n', &mut buf)? == 0 {
             break;
         }
+        remaining = remaining
+            .checked_sub(buf.len())
+            .ok_or_else(|| anyhow!("expanded log exceeds 64 MiB"))?;
+        ensure!(lines < 1_000_000, "log exceeds one million lines");
         ensure!(
             buf.len() < 2 << 20 || buf.last() == Some(&10),
-            "bufio.Scanner: token too long"
+            "log line {} exceeds 2 MiB",
+            lines + 1
         );
         if buf.last() == Some(&10) {
             buf.pop();
@@ -194,5 +211,18 @@ fn gzip_and_indicators() -> Result<()> {
             .len(),
         200
     );
+    Ok(())
+}
+
+#[test]
+fn unicode_window_and_line_budget() -> Result<()> {
+    let msg = format!("error {}雪", "x".repeat(505));
+    let report = logs(&Query(json!({"input":msg})), false)?;
+    assert_eq!(
+        report["templates"][0]["Name"].as_str().map(str::len),
+        Some(511)
+    );
+    let line = "x".repeat(2 << 20);
+    assert!(logs(&Query(json!({"input":line})), false).is_err());
     Ok(())
 }

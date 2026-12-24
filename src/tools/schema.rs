@@ -167,7 +167,10 @@ fn pattern(p: &str) -> Result<Regex> {
             _ => (),
         }
     }
-    Ok(Regex::new(&source)?)
+    Ok(regex::RegexBuilder::new(&source)
+        .size_limit(1 << 20)
+        .dfa_size_limit(256 << 10)
+        .build()?)
 }
 
 #[test]
@@ -252,6 +255,10 @@ impl Validator {
                         .filter(|p| p.len() <= 4096)
                         .ok_or_else(|| anyhow!("expected pattern string up to 4096 bytes"))?;
                     if !self.patterns.contains_key(p) {
+                        ensure!(
+                            self.patterns.len() < 64,
+                            "schema exceeds 64 distinct patterns"
+                        );
                         self.patterns.insert(p.into(), pattern(p)?);
                     }
                     true
@@ -379,6 +386,10 @@ fn equal(a: &Value, b: &Value) -> bool {
 }
 
 pub(super) fn json_schema(q: &Query) -> Result<Value> {
+    ensure!(
+        q.s("input").len() + q.s("schema").len() <= 512 << 10,
+        "schema and sample exceed 512 KiB"
+    );
     let v = document::decode(q.s("input"))?;
     match q.s("mode") {
         "infer" => {

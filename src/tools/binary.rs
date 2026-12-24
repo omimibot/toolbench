@@ -58,10 +58,10 @@ pub(super) fn hex(q: &Query) -> Result<Value> {
     let mut m = json!({"output":out,"size":size,"offset":offset});
     let search = q.s("search");
     if !search.is_empty() {
+        ensure!(search.len() <= 64 << 10, "search exceeds 64 KiB");
         let decoded;
         let pat = match q.s("search_mode") {
             "hex" => {
-                ensure!(search.len() <= 64 << 10, "hex search exceeds 64 KiB");
                 decoded = unhex(search)
                     .ok()
                     .filter(|v| !v.is_empty())
@@ -140,7 +140,7 @@ fn fields(mut data: &[u8], depth: u8, budget: &mut usize) -> Result<Vec<Value>> 
                 f["float64"] = float(f64::from_bits(v))
             }
             2 => {
-                let n = varint(&mut data)? as usize;
+                let n = usize::try_from(varint(&mut data)?).map_err(|_| anyhow!(BAD))?;
                 let p = data.split_off(..n).ok_or_else(|| anyhow!(BAD))?;
                 f["length"] = json!(n);
                 f["hex"] = json!(HEXLOWER.encode(&p[..n.min(64)]));
@@ -176,6 +176,10 @@ fn fields(mut data: &[u8], depth: u8, budget: &mut usize) -> Result<Vec<Value>> 
 }
 pub(super) fn protobuf(q: &Query) -> Result<Value> {
     let s = q.s("input").split_whitespace().collect::<String>();
+    ensure!(
+        s.len() <= (2 << 20) + 2,
+        "encoded protobuf exceeds 1 MiB decoded"
+    );
     let data = match q.s("encoding") {
         "" | "hex" => HEXLOWER_PERMISSIVE.decode(s.strip_prefix("0x").unwrap_or(&s).as_bytes()),
         "base64" => BASE64
@@ -407,7 +411,12 @@ fn zip(a: &mut Audit, b: &[u8]) -> Result<String> {
             .ok_or_else(|| anyhow!(err))?;
         let start = 30 + le16(&local[26..]) + le16(&local[28..]);
         let compressed = local
-            .get(start..start + le32(&c[20..]))
+            .get(
+                start
+                    ..start
+                        .checked_add(le32(&c[20..]))
+                        .ok_or_else(|| anyhow!(err))?,
+            )
             .ok_or_else(|| anyhow!(err))?;
         let src: Box<dyn Read + '_> = match le16(&c[10..]) {
             0 => Box::new(compressed),

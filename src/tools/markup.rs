@@ -29,6 +29,7 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
         .s("input")
         .strip_prefix('\u{feff}')
         .unwrap_or(q.s("input"));
+    ensure!(s.len() <= 512 << 10, "XML exceeds 512 KiB");
     let mut r = quick_xml::NsReader::from_str(s);
     r.config_mut().expand_empty_elements = true;
     let mut stack: Vec<usize> = vec![];
@@ -37,10 +38,16 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
     loop {
         let start = r.buffer_position() as usize;
         let token = r.read_event();
-        let end = r.buffer_position() as usize;
+        let end = s.floor_char_boundary(r.buffer_position() as usize);
         let invalid_at = |offset: usize, msg: String, elements, attributes| {
-            let prefix = &s[..offset];
-            let column = prefix.rsplit('\n').next().unwrap_or_default().len() + 1;
+            let prefix = &s[..s.floor_char_boundary(offset)];
+            let column = prefix
+                .rsplit('\n')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .count()
+                + 1;
             Ok(json!({
                 "valid":false,"elements":elements,"attributes":attributes,
                 "line":line_number(prefix),"column":column,"error":msg
@@ -117,7 +124,7 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
                     let a = match a {
                         Ok(a) => a,
                         Err(quick_xml::events::attributes::AttrError::ExpectedEq(at)) => {
-                            let end = start + 1 + at;
+                            let end = s.floor_char_boundary(start + 1 + at);
                             let attr = s[start..end]
                                 .split_whitespace()
                                 .next_back()
@@ -234,6 +241,10 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
                     out += &"  ".repeat(p.depth)
                 }
             }
+            ensure!(
+                out.len() + p.raw.len() <= 4 << 20,
+                "formatted XML exceeds 4 MiB"
+            );
             out += p.raw
         }
     }
