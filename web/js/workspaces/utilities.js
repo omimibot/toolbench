@@ -216,6 +216,7 @@ export function utilities(el, { tool, workspace, api, signal }) {
               : "data:image/svg+xml;charset=utf-8," +
                 encodeURIComponent(data.svg);
           a.click();
+          snack("Export started · " + a.download);
         };
       for (const pre of out.querySelectorAll("pre")) {
         const b = document.createElement("button");
@@ -232,7 +233,10 @@ export function utilities(el, { tool, workspace, api, signal }) {
         pre.after(b);
       }
     } catch (err) {
-      if (current === revision) out.textContent = err.message;
+      if (current === revision && !signal.aborted) {
+        out.textContent = err.message;
+        snack(err.message);
+      }
     } finally {
       button.disabled = false;
     }

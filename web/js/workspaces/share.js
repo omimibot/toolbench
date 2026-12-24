@@ -77,9 +77,10 @@ export function mount(root, { api, signal }) {
           .forEach(
             (b, i) =>
               (b.onclick = () =>
-                navigator.clipboard
-                  .writeText(s.URLs[i])
-                  .then(() => snack("URL copied"))),
+                act(async () => {
+                  await navigator.clipboard.writeText(s.URLs[i]);
+                  snack("URL copied");
+                })),
           );
       }
       $("#pin").textContent = s.PIN;

@@ -42,10 +42,9 @@ const badge = (k) => `<span class="badge">${icon(k)}</span>`;
 let timer;
 function snack(msg) {
   const a = document.querySelector("aside");
-  a.textContent = msg;
-  a.hidden = false;
+  a.replaceChildren(document.createTextNode(msg));
   clearTimeout(timer);
-  timer = setTimeout(() => (a.hidden = true), 3000);
+  timer = setTimeout(() => (a.textContent = ""), 3000);
 }
 const fmt = (n) => {
   n = Number(n) || 0;

@@ -34,6 +34,7 @@ function download(href, name) {
   link.href = href;
   link.download = name;
   link.click();
+  snack("Export started · " + link.download);
 }
 export function mount(root, { tool, api, signal }) {
   const gif = tool.id === "gif",
@@ -319,7 +320,10 @@ export function mount(root, { tool, api, signal }) {
         }
       }
     } catch (e) {
-      status.textContent = e.message;
+      if (!signal.aborted) {
+        status.textContent = e.message;
+        snack(e.message);
+      }
     } finally {
       busy = false;
       if (batchMode) render(true);

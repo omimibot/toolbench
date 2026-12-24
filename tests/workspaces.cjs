@@ -1,8 +1,7 @@
 // With Playwright and Chromium installed, run against a fresh server using
 // node tests/workspaces.cjs http://127.0.0.1:PORT
 const { chromium } = require("playwright");
-(async () => {
-  const url = process.argv[2];
+async function run(url) {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url))
     throw Error("Pass the loopback URL of a fresh Toolbench server");
   const b = await chromium.launch({
@@ -129,4 +128,6 @@ const { chromium } = require("playwright");
   } finally {
     await b.close();
   }
-})();
+}
+if (process.argv[2]) run(process.argv[2]);
+else require("./server.cjs")(run);

@@ -61,6 +61,7 @@ function download(blob, name) {
   link.href = URL.createObjectURL(blob);
   link.download = name;
   link.click();
+  snack("Export started · " + link.download);
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 function csvResult(form, d, format) {
@@ -105,6 +106,7 @@ export function explorers(el, { tool, api, workspace, signal }) {
       if (id === "csv-explore") {
         if (f.size > 4 << 20) {
           result.textContent = "File exceeds 4 MiB";
+          snack(result.textContent);
           return;
         }
         try {
@@ -112,7 +114,10 @@ export function explorers(el, { tool, api, workspace, signal }) {
           if (!signal.aborted && file.files[0] === f)
             form.elements.input.value = input;
         } catch (err) {
-          if (!signal.aborted) result.textContent = err.message;
+          if (!signal.aborted) {
+            result.textContent = err.message;
+            snack(err.message);
+          }
         }
         return;
       }
@@ -120,6 +125,7 @@ export function explorers(el, { tool, api, workspace, signal }) {
       if (f.size > 16 << 20) {
         file.value = "";
         result.textContent = "Image exceeds 16 MiB";
+        snack(result.textContent);
         return;
       }
       preview = URL.createObjectURL(f);
@@ -187,7 +193,10 @@ export function explorers(el, { tool, api, workspace, signal }) {
         result.append(b);
       }
     } catch (e) {
-      if (!signal.aborted) result.textContent = e.message;
+      if (!signal.aborted) {
+        result.textContent = e.message;
+        snack(e.message);
+      }
     } finally {
       buttons.forEach((b) => (b.disabled = false));
     }

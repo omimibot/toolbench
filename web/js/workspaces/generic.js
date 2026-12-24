@@ -539,12 +539,16 @@ export function mount(el, ctx) {
         if (!pdf) q.input = "";
         q.data = await read(f, signal);
       }
-      output(result, await api(path, q));
+      const data = await api(path, q);
+      if (signal.aborted) return;
+      output(result, data);
+      snack(tool.label + " complete");
       if (tool.id === "ascii") result.querySelector("pre").className = "banner";
     } catch (err) {
       if (signal.aborted) return;
       result.innerHTML = '<div class="error"></div>';
       result.firstChild.textContent = err.message;
+      snack(err.message);
     } finally {
       submit.disabled = false;
     }

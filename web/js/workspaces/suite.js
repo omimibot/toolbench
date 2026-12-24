@@ -734,13 +734,17 @@ IPv6     ${d.link_local}`;
         a.className = "tonal";
         a.textContent = "Download PDF again";
         result.replaceChildren(a);
+        a.onclick = () => snack("Export started · " + a.download);
         a.click();
 
         return;
       }
       draw(data, q);
     } catch (e) {
-      if (seq === revision && !signal.aborted) result.textContent = e.message;
+      if (seq === revision && !signal.aborted) {
+        result.textContent = e.message;
+        snack(e.message);
+      }
     }
   }
   form.onsubmit = (e) => {

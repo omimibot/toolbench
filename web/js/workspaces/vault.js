@@ -420,6 +420,7 @@ export function mount(el, { signal, prefill }) {
       );
       link.download = "toolbench-vault.json";
       link.click();
+      snack("Export started · " + link.download);
       setTimeout(() => URL.revokeObjectURL(link.href), 10000);
     });
     restore();

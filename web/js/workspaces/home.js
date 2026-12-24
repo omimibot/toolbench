@@ -8,37 +8,116 @@ ${[74, 50, 26].map((y) => `<g transform="translate(36 ${y})"><path d="M0 24 53 0
 export async function mount(el, ctx) {
   const { api, updated, navigate, signal } = ctx;
   const $ = (s) => el.querySelector(s);
-  const [s, { ports }, mem] = await Promise.all([
-    api("system"),
-    api("ports"),
-    api("memory/status"),
-  ]);
-  const d = s.disks?.[0],
-    used = d ? 100 * (1 - d.available / d.total) : 0;
-  const snap = mem.snapshot,
-    pol = mem.policy;
-  if (!el.isConnected) return;
-  updated.innerHTML =
-    '<i class="dot"></i>Updated ' + new Date().toLocaleTimeString();
-  const memHeadline = snap.total_bytes
-    ? `${snap.used_percent}<small>% RAM used</small>`
-    : `${fmt(s.rss).replace(" ", " <small>")}</small>`;
-  const memSub = snap.total_bytes
-    ? `${fmt(snap.available_bytes)} free of ${fmt(snap.total_bytes)} · app ${fmt(s.rss)}`
-    : `Go heap · ${fmt(s.heap)}`;
-  el.innerHTML = `<div class="stats"><article class="host"><h2>${badge("host")}Local host</h2><b>${esc(s.hostname)}</b><p class="spec">${s.os === "linux" ? "Linux" : "Windows"} · ${s.arch} · ${s.cpus} CPUs<br>${s.go}</p>${art}</article>
-<article><div class="between"><h2>${badge("memory")}Memory</h2><span class="tag ${pol.enabled ? "good" : "off"}">${pol.enabled ? "Auto · ≥" + pol.threshold_percent + "%" : "Auto OFF"}</span></div><div class="metric">${memHeadline}</div>${snap.total_bytes ? `<progress max="100" value="${snap.used_percent}"></progress>` : ""}<p>${memSub}</p><div class="row"><button class="tonal compact-btn" id="quick-clean">${icon("clean")}Clean now</button><button class="outline compact-btn" id="open-memory">Manage</button></div></article>
-<article><h2>${badge("Disk")}Disk usage</h2><div class="metric">${Math.round(used)}<small>% used</small></div><progress max="100" value="${used}"></progress><p>${d ? fmt(d.available) + " free of " + fmt(d.total) : "Unavailable"}</p></article></div>
-<div class="bottom"><article class="stack"><div class="between"><h2>${icon("ports")}Listening ports <span class="tag">${ports.length}</span></h2><div class="row"><input class="search-inline" id="port-search" placeholder="Filter port or process" aria-label="Filter listening ports" /><div id="filters" class="row"></div></div></div><div id="ports"></div></article>
-<article class="stack"><h2>${icon("Dev")}Companion tools</h2><div class="tools">${Object.entries(
-    s.tools,
-  )
-    .map(
-      ([k, v], i) =>
-        `<div class="between"><div class="row">${badge(["CTF", "Disk", "Logs", "Security", "Dev", "Security", "Network"][i])}<code>${k}</code></div><span class="tag ${v ? "good" : "off"}">${v ? "Installed" : "Not found"}</span></div>`,
-    )
-    .join("")}</div></article></div>
-<details><summary>System details</summary><pre>${esc(s.cwd)}\n${esc(s.disks?.map((v) => v.path + " · " + fmt(v.available) + " free of " + fmt(v.total)).join("\n"))}</pre></details>`;
+  let timer,
+    ports = [],
+    busy = false;
+  signal.addEventListener("abort", () => clearTimeout(timer));
+  async function refresh() {
+    if (busy || signal.aborted) return;
+    busy = true;
+    clearTimeout(timer);
+    try {
+      const [s, listeners, mem, vault, share] = await Promise.all([
+        api("system"),
+        api("ports"),
+        api("memory/status"),
+        api("vault/status"),
+        api("share/status"),
+      ]);
+      if (signal.aborted) return;
+      ports = listeners.ports;
+      paint(s, mem, vault, share);
+      el.classList.remove("loading-summary");
+      updated.innerHTML =
+        '<i class="dot"></i>Updated ' + new Date().toLocaleTimeString();
+    } catch (err) {
+      if (!signal.aborted) {
+        updated.textContent = "Refresh failed";
+        snack(err.message);
+      }
+    } finally {
+      busy = false;
+      if (!signal.aborted) timer = setTimeout(refresh, 15000);
+    }
+  }
+
+  function paint(s, { snapshot: snap, policy: pol }, vault, share) {
+    const d = s.disks?.[0];
+    const used = d?.total ? Math.round(100 * (1 - d.available / d.total)) : 0;
+    $(".host b").title = $(".host b").textContent = s.hostname;
+    $(".spec").textContent = [
+      s.os === "linux" ? "Linux" : "Windows",
+      s.arch,
+      s.cpus + " CPUs",
+      s.go,
+    ].join(" · ");
+    const policy = $("#policy");
+    policy.className = "tag " + (pol.enabled ? "good" : "off");
+    policy.textContent = pol.enabled
+      ? "Auto · ≥" + pol.threshold_percent + "%"
+      : "Auto OFF";
+    $("#ram").textContent = snap.total_bytes ? snap.used_percent + "%" : "—";
+    $("#ram-bar").value = snap.used_percent || 0;
+    $("#ram-free").textContent =
+      (snap.total_bytes
+        ? fmt(snap.available_bytes) +
+          " free of " +
+          fmt(snap.total_bytes) +
+          " · "
+        : "") +
+      "App " +
+      fmt(s.rss);
+    $("#disk").textContent = d ? used + "%" : "—";
+    $("#disk-bar").value = used;
+    $("#disk-free").textContent = d
+      ? fmt(d.available) + " free of " + fmt(d.total)
+      : "Unavailable";
+    $("#vault-state").textContent =
+      { uninitialized: "Set up vault", locked: "Locked", unlocked: "Unlocked" }[
+        vault.state
+      ] || "Unavailable";
+    $("#share-state").textContent = share.Active ? "Active" : "Offline";
+    $("#port-count").textContent = ports.length;
+    const scroll = $("#ports .scroll");
+    const x = scroll?.scrollLeft,
+      y = scroll?.scrollTop;
+    filter();
+    if (scroll) $("#ports .scroll").scrollTo(x, y);
+    $("#details").textContent =
+      s.cwd +
+      "\n" +
+      s.disks
+        .map(
+          (v) => v.path + " · " + fmt(v.available) + " free of " + fmt(v.total),
+        )
+        .join("\n");
+    $(".tools").innerHTML = Object.entries(s.tools)
+      .map(
+        ([k, v], i) =>
+          `<div class="between"><div class="row">${badge(["CTF", "Disk", "Logs", "Security", "Dev", "Security", "Network"][i])}<code>${esc(k)}</code></div><span class="tag ${v ? "good" : "off"}">${v ? "Installed" : "Not found"}</span></div>`,
+      )
+      .join("");
+  }
+
+  el.classList.add("loading-summary");
+  el.innerHTML = `<div class="stats">
+<article class="host"><h2>${badge("host")}Local host</h2><b>…</b><p class="spec"></p>${art}</article>
+<article><div class="between"><h2>${badge("memory")}Memory</h2><span class="tag off" id="policy">…</span></div>
+<div class="metric"><span id="ram">…</span><small> RAM used</small></div>
+<progress aria-label="RAM used" id="ram-bar" max="100"></progress><p id="ram-free"></p>
+<div class="row"><button class="tonal compact-btn" id="quick-clean">${icon("clean")}Clean now</button><button class="outline compact-btn" id="open-memory">Manage</button></div></article>
+<article><h2>${badge("Disk")}Disk usage</h2><div class="metric"><span id="disk">…</span><small> used</small></div>
+<progress aria-label="Disk used" id="disk-bar" max="100"></progress><p id="disk-free"></p></article></div>
+<div class="services">
+<button data-page="vault">${badge("Security")}Vault <span id="vault-state">…</span></button>
+<button data-page="share">${badge("share")}LAN Share <span id="share-state">…</span></button>
+</div>
+<div class="bottom"><article class="stack"><div class="between"><h2>${icon("ports")}Listening ports <span class="tag" id="port-count">…</span></h2><div class="row"><input class="search-inline" id="port-search" placeholder="Filter port or process" aria-label="Filter listening ports" /><div id="filters" class="row"></div></div></div><div id="ports"></div></article>
+<article class="stack"><h2>${icon("Dev")}Companion tools</h2><div class="tools"></div></article></div>
+<details><summary>System details</summary><pre id="details"></pre></details>`;
+  for (const b of el.querySelectorAll("[data-page]"))
+    b.onclick = () => navigate(b.dataset.page);
+  document.querySelector("#refresh").onclick = refresh;
   el.insertAdjacentHTML(
     "afterbegin",
     `<article class="stack smart"><div class="between"><h2>${icon("Dev")}Smart Paste</h2><small>Local detection · No clipboard monitoring</small></div><textarea rows="2" aria-label="Smart Paste" placeholder="Paste a link, token, color, JSON or schedule…" autocomplete="off" spellcheck="false"></textarea><div class="row"><button class="primary" disabled>Open tool</button><small aria-live="polite"></small></div></article>`,
@@ -69,17 +148,19 @@ export async function mount(el, ctx) {
           ? `Reclaimed ${fmt(result.reclaimed_bytes)} (${result.actions.join(", ")})`
           : `Cleanup complete (${result.actions.join(", ")})`,
       );
-      await mount(el, ctx);
+      await refresh();
     } catch (err) {
       if (!signal.aborted) snack(err.message);
+    } finally {
       btn.disabled = false;
     }
   };
   let protoKey = 0;
   function filter(key = protoKey) {
+    if (key !== protoKey || !$("#filters").children.length)
+      chips($("#filters"), ["All", "TCP", "UDP"], key, filter);
     protoKey = key;
     const q = ($("#port-search")?.value || "").trim().toLowerCase();
-    chips($("#filters"), ["All", "TCP", "UDP"], key, filter);
     $("#ports").innerHTML = table(
       ["Port", "Protocol", "Address", "Process", "PID"],
       ports
@@ -101,7 +182,7 @@ export async function mount(el, ctx) {
     );
   }
   $("#port-search").oninput = () => filter(protoKey);
-  filter(0);
+  await refresh();
 }
 
 function detect(s) {

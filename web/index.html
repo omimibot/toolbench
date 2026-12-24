@@ -26,6 +26,13 @@
       >
       <button id="search">Search commands <kbd>Ctrl K</kbd></button>
       <div id="settings">
+        <button
+          id="help"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+        >
+          ?
+        </button>
         <button id="seed" aria-label="Theme color"></button
         ><button id="theme" aria-label="Toggle dark mode"></button>
       </div>
@@ -40,10 +47,43 @@
     </dialog>
     <main></main>
     <dialog id="palette" aria-label="Search commands">
-      <input aria-label="Search tools and commands" placeholder="Search tools and commands" autofocus />
-      <section></section>
+      <input
+        aria-label="Search tools and commands"
+        placeholder="Search tools and commands"
+        autofocus
+        autocomplete="off"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded="true"
+        aria-controls="commands"
+      />
+      <section id="commands" role="listbox" aria-label="Tools"></section>
+      <small id="matches" role="status"></small>
+    </dialog>
+    <dialog id="keys" aria-labelledby="keys-title">
+      <div class="between">
+        <h2 id="keys-title">Keyboard shortcuts</h2>
+        <button class="icon" aria-label="Close shortcuts">✕</button>
+      </div>
+      <dl>
+        <dt>Search tools</dt>
+        <dd><kbd>Ctrl K</kbd> or <kbd>⌘ K</kbd></dd>
+        <dt>Quick search</dt>
+        <dd><kbd>/</kbd></dd>
+        <dt>Select a result</dt>
+        <dd><kbd>↑</kbd> <kbd>↓</kbd></dd>
+        <dt>Open selection</dt>
+        <dd><kbd>Enter</kbd></dd>
+        <dt>Run current form</dt>
+        <dd><kbd>Ctrl Enter</kbd></dd>
+        <dt>Show shortcuts</dt>
+        <dd><kbd>?</kbd></dd>
+        <dt>Close dialog</dt>
+        <dd><kbd>Esc</kbd></dd>
+      </dl>
+      <p>Quick search and shortcut help work outside text fields.</p>
     </dialog>
     <dialog id="colors" aria-label="Theme color"></dialog>
-    <aside role="status" hidden></aside>
+    <aside role="status" aria-live="polite" aria-atomic="true"></aside>
   </body>
 </html>

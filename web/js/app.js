@@ -1,9 +1,9 @@
-import { shortcuts } from "./shortcuts.js";
+import { shortcuts, setupCommands } from "./shortcuts.js";
 import * as share from "./workspaces/share.js";
 import * as studio from "./workspaces/studio.js";
 import * as links from "./workspaces/links.js";
 import * as vault from "./workspaces/vault.js";
-import { icon, chips } from "./core.js";
+import { icon, chips, snack } from "./core.js";
 import { api } from "./api.js";
 import { workspaces } from "./registry.js";
 import * as home from "./workspaces/home.js";
@@ -25,8 +25,7 @@ $("#theme").onclick = () => {
   theme();
 };
 $("#seed").innerHTML = "<span></span>";
-const colors = $("#colors"),
-  palette = $("#palette");
+const colors = $("#colors");
 $("#seed").onclick = () => {
   colors.innerHTML = "<h2>Theme color</h2>";
   for (const [key, name, color] of [
@@ -46,58 +45,15 @@ $("#seed").onclick = () => {
   }
   colors.showModal();
 };
-for (const d of [colors, palette, drawer])
+for (const d of [colors, $("#palette"), $("#keys"), drawer])
   d.onclick = (e) => {
     if (e.target === d) d.close();
   };
 $("#search").insertAdjacentHTML("afterbegin", icon("search"));
-$("#search").onclick = () => {
-  $("#palette input").value = "";
-  commands();
-  palette.showModal();
-};
-$("#palette input").oninput = commands;
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    colors.close();
-    drawer.close();
-    $("#search").click();
-  }
-  if (palette.open && e.key === "Enter" && e.target.tagName === "INPUT")
-    $("#palette button")?.click();
-});
+const openCommands = setupCommands();
 
 function navigate(id, tool) {
   location.hash = "/" + id + (tool ? "/" + tool : "");
-}
-
-function commands() {
-  const list = $("#palette section");
-  const query = $("#palette input").value.toLowerCase().trim();
-  list.replaceChildren();
-  for (const ws of workspaces) {
-    for (const tool of ws.tools.length ? ws.tools : [null]) {
-      const label = ws.label + (tool ? " · " + tool.label : "");
-      const extra = {
-        overview: "ports host",
-        memory: "auto-clean",
-        network: "latency probe",
-      };
-      if (
-        !(label + " " + (extra[tool?.id] || "")).toLowerCase().includes(query)
-      )
-        continue;
-      const b = document.createElement("button");
-      b.innerHTML = icon(ws.icon) + label;
-      b.onclick = () => {
-        palette.close();
-        navigate(ws.id, tool?.id);
-      };
-      list.append(b);
-    }
-  }
-  if (!list.childElementCount) list.textContent = "No matching tools";
 }
 
 const mobile = matchMedia("(width < 600px)");
@@ -197,12 +153,7 @@ function render() {
     for (const t of workspace.tools) list.add(new Option(t.label, t.id));
     list.value = tool.id;
     list.onchange = () => navigate(workspace.id, list.value);
-    $("#find-tool").onclick = () => {
-      $("#search").click();
-      $("#palette input").value = "Studio · ";
-      commands();
-      $("#palette input").focus();
-    };
+    $("#find-tool").onclick = () => openCommands("Studio ");
   } else if ($(".tabs"))
     chips(
       $(".tabs"),
@@ -212,7 +163,7 @@ function render() {
     );
   const container = $("#view");
   window.scrollTo(0, 0);
-  $("main h1").focus({ preventScroll: true });
+  if (dispose) $("main h1").focus({ preventScroll: true });
   dispose = () => controller.abort();
   if (!tool && view !== vault) {
     container.innerHTML = `<article class="coming"><span class="badge">${icon(workspace.icon)}</span><h2>${workspace.label} is coming soon</h2><button class="tonal">Back to Home</button></article>`;
@@ -246,7 +197,10 @@ function render() {
   delete ctx.prefill;
   if (view === home)
     instance.catch((err) => {
-      if (!signal.aborted) container.textContent = err.message;
+      if (!signal.aborted) {
+        container.textContent = err.message;
+        snack(err.message);
+      }
     });
   dispose = () => {
     controller.abort();
