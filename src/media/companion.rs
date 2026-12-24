@@ -4,7 +4,7 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
 };
-const FAILED: &str = "companion failed or output exceeded limit";
+const FAILED: &str = "companion process or pipe failed";
 fn find(name: &str) -> Option<PathBuf> {
     let cwd = env::current_dir().ok()?.canonicalize().ok()?;
     for dir in env::split_paths(&env::var_os("PATH")?) {
@@ -15,12 +15,15 @@ fn find(name: &str) -> Option<PathBuf> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if path.metadata().ok()?.permissions().mode() & 0o111 == 0 {
+            if !path
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+            {
                 continue;
             }
         }
-        if !path.is_absolute() || dir.canonicalize().ok()? == cwd {
-            return None;
+        if !path.is_absolute() || !dir.canonicalize().is_ok_and(|d| d != cwd) {
+            continue;
         }
         return Some(path);
     }
@@ -147,7 +150,7 @@ async fn read(
             }
         } else {
             if n + out.len() > max {
-                return Err(FAILED);
+                return Err("companion output exceeded limit");
             }
             out.extend_from_slice(&buf[..n]);
         }
@@ -159,7 +162,12 @@ pub(super) async fn run(
     dir: Option<&Path>,
     max: usize,
     progress: Option<&AtomicUsize>,
+    cancel: &CancellationToken,
+    limit: Duration,
 ) -> Result<Vec<u8>> {
+    if cancel.is_cancelled() {
+        return Err("canceled");
+    }
     let mut cmd = Command::new(path);
     cmd.args(args)
         .kill_on_drop(true)
@@ -182,58 +190,107 @@ pub(super) async fn run(
     cmd.process_group(0);
     #[cfg(windows)]
     cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_SUSPENDED);
-    let mut child = cmd.spawn().map_err(|_| FAILED)?;
-    let _tree = Tree::attach(&child)?;
-    let stdout = child.stdout.take().ok_or(FAILED)?;
-    let stderr = child.stderr.take();
-    let (out, _, status) = tokio::try_join!(
-        read(stdout, max, progress),
-        async {
-            if let Some(pipe) = stderr {
-                read(pipe, 0, progress).await?;
-            }
-            Ok(())
-        },
-        async { child.wait().await.map_err(|_| FAILED) }
-    )?;
-    if !status.success() {
-        return Err(FAILED);
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| "cannot launch companion, check executable permissions")?;
+    let tree = match Tree::attach(&child) {
+        Ok(tree) => tree,
+        Err(e) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(e);
+        }
+    };
+    let collect = async {
+        let stdout = child.stdout.take().ok_or(FAILED)?;
+        let stderr = child.stderr.take();
+        let (out, _, status) = tokio::try_join!(
+            read(stdout, max, progress),
+            async {
+                if let Some(pipe) = stderr {
+                    read(pipe, 0, progress).await?;
+                }
+                Ok(())
+            },
+            async { child.wait().await.map_err(|_| FAILED) }
+        )?;
+        if !status.success() {
+            return Err("companion exited unsuccessfully");
+        }
+        Ok(out)
+    };
+    let result = tokio::select! {
+        biased;
+        _=cancel.cancelled()=>Err("canceled"),
+        r=timeout(limit,collect)=>r.unwrap_or(Err("companion timed out")),
+    };
+    // Stop descendants holding pipes before waiting for the direct child.
+    drop(tree);
+    if result.is_err() {
+        let _ = child.start_kill();
+        child.wait().await.map_err(|_| FAILED)?;
     }
-    Ok(out)
+    result
 }
 #[derive(Serialize, Default)]
 pub(super) struct Tool {
     pub path: PathBuf,
     version: String,
     pub available: bool,
+    diagnostic: &'static str,
 }
 pub(super) async fn discover(name: &str) -> Tool {
     let Some(path) = find(name) else {
-        return Tool::default();
+        return Tool {
+            diagnostic:
+                "Install on an absolute PATH outside the current directory and restart Toolbench.",
+            ..Tool::default()
+        };
     };
     let args: &[&str] = if name == "ffmpeg" {
         &["-version"]
     } else {
         &["--ignore-config", "--no-plugin-dirs", "--version"]
     };
-    let version = match timeout(
+    let (version, diagnostic) = match run(
+        &path,
+        args,
+        None,
+        64 << 10,
+        None,
+        &CancellationToken::new(),
         Duration::from_secs(3),
-        run(&path, args, None, 64 << 10, None),
     )
     .await
     {
-        Ok(Ok(b)) => String::from_utf8_lossy(&b)
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("")
-            .into(),
-        _ => String::new(),
+        Ok(b) => {
+            let first = String::from_utf8_lossy(&b)
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(256)
+                .collect::<String>();
+            if first.is_empty()
+                || (name == "ffmpeg" && !first.starts_with("ffmpeg version "))
+                || (name == "yt-dlp" && !first.starts_with(|c: char| c.is_ascii_digit()))
+            {
+                (
+                    String::new(),
+                    "Unexpected version output. Check the executable on PATH.",
+                )
+            } else {
+                (first, "")
+            }
+        }
+        Err(e) => (String::new(), e),
     };
     Tool {
         path,
         available: !version.is_empty(),
         version,
+        diagnostic,
     }
 }
 #[derive(Default, Serialize, Deserialize)]
@@ -278,45 +335,43 @@ fn strip_nulls(v: &mut Value) {
     }
 }
 pub async fn probe(raw: &str) -> Result<Value> {
-    timeout(Duration::from_secs(30), async {
-        safehttp::validate(raw).await?;
-        let path = find("yt-dlp").ok_or("yt-dlp unavailable")?;
-        let b = run(
-            &path,
-            &[
-                "--ignore-config",
-                "--no-plugin-dirs",
-                "--no-playlist",
-                "--skip-download",
-                "--dump-single-json",
-                "--no-warnings",
-                "--",
-                raw,
-            ],
-            None,
-            4 << 20,
-            None,
-        )
-        .await?;
-        let bad = "invalid or restricted media";
-        let mut v: Value = serde_json::from_slice(&b).map_err(|_| bad)?;
-        strip_nulls(&mut v);
-        let mut i: Info = serde_json::from_value(v).map_err(|_| bad)?;
-        if i.has_drm || !matches!(&*i.availability, "" | "public" | "unlisted") {
-            return Err(bad);
-        }
-        if let Some(f) = &mut i.formats {
-            if !f.is_empty() {
-                f.retain(|v| !v.has_drm);
-                if f.is_empty() {
-                    return Err("DRM media is unsupported");
-                }
+    safehttp::validate(raw).await?;
+    let path = find("yt-dlp").ok_or("yt-dlp unavailable")?;
+    let b = run(
+        &path,
+        &[
+            "--ignore-config",
+            "--no-plugin-dirs",
+            "--no-playlist",
+            "--skip-download",
+            "--dump-single-json",
+            "--no-warnings",
+            "--",
+            raw,
+        ],
+        None,
+        4 << 20,
+        None,
+        &CancellationToken::new(),
+        Duration::from_secs(30),
+    )
+    .await?;
+    let bad = "invalid or restricted media";
+    let mut v: Value = serde_json::from_slice(&b).map_err(|_| bad)?;
+    strip_nulls(&mut v);
+    let mut i: Info = serde_json::from_value(v).map_err(|_| bad)?;
+    if i.has_drm || !matches!(&*i.availability, "" | "public" | "unlisted") {
+        return Err(bad);
+    }
+    if let Some(f) = &mut i.formats {
+        if !f.is_empty() {
+            f.retain(|v| !v.has_drm);
+            if f.is_empty() {
+                return Err("DRM media is unsupported");
             }
         }
-        Ok(json!(i))
-    })
-    .await
-    .map_err(|_| FAILED)?
+    }
+    Ok(json!(i))
 }
 
 #[cfg(all(test, unix))]
@@ -327,7 +382,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let script = "(sleep 0.5; echo leaked > marker) & echo ready > started; wait";
         let args = ["-c", script];
-        let task = run(Path::new("/bin/sh"), &args, Some(dir.path()), 1024, None);
+        let cancel = CancellationToken::new();
+        let task = run(
+            Path::new("/bin/sh"),
+            &args,
+            Some(dir.path()),
+            1024,
+            None,
+            &cancel,
+            Duration::from_secs(5),
+        );
         {
             tokio::pin!(task);
             tokio::select! {
@@ -338,8 +402,87 @@ mod tests {
                     }
                 } => {}
             }
+            cancel.cancel();
+            assert_eq!(task.await, Err("canceled"));
         }
         tokio::time::sleep(Duration::from_millis(600)).await;
         assert!(!dir.path().join("marker").exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn timeout_reaps_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = run(
+            Path::new("/bin/sh"),
+            &["-c", "echo $$ > pid; exec sleep 30"],
+            Some(dir.path()),
+            64,
+            None,
+            &CancellationToken::new(),
+            Duration::from_millis(500),
+        )
+        .await;
+        assert_eq!(result, Err("companion timed out"));
+        let pid = fs::read_to_string(dir.path().join("pid")).unwrap();
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+    }
+    #[tokio::test]
+    async fn partial_output_removed_on_failure_or_cancel() {
+        use std::os::unix::fs::PermissionsExt;
+        for cancel in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let script = d.path().join("ffmpeg");
+            let end = if cancel { "exec sleep 30" } else { "exit 1" };
+            fs::write(
+                &script,
+                format!("#!/bin/sh\necho partial > media.wav\n{end}\n"),
+            )
+            .unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            let output = d.path().join("out");
+            let mgr = Manager::new(output.clone());
+            assert!(mgr
+                .tools
+                .set((
+                    Tool::default(),
+                    Tool {
+                        path: script,
+                        available: true,
+                        ..Tool::default()
+                    }
+                ))
+                .is_ok());
+            let input = d.path().join("input.wav");
+            fs::write(&input, "test").unwrap();
+            let job = mgr
+                .transcode(
+                    serde_json::from_value(json!({"input":input,"preset":"audio-wav"})).unwrap(),
+                )
+                .await
+                .unwrap();
+            let id = job["id"].as_str().unwrap();
+            let stage = output.join(".staging").join(id);
+            timeout(Duration::from_secs(5), async {
+                if cancel {
+                    while !stage.join("media.wav").exists() {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    mgr.cancel(id).unwrap();
+                }
+                while mgr.jobs()[0].active() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+            mgr.close().await;
+            assert_eq!(
+                mgr.jobs()[0].state,
+                if cancel { "canceled" } else { "failed" }
+            );
+            assert!(!stage.exists());
+            assert!(!output.join(format!("{id}.wav")).exists());
+        }
     }
 }

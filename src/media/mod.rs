@@ -1,6 +1,9 @@
 mod companion;
 mod transcode;
-use crate::safehttp;
+use crate::{
+    lanshare::{check_path, file_id, open_file},
+    safehttp,
+};
 pub use companion::probe;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -27,7 +30,7 @@ pub struct Download {
     subtitles: bool,
 }
 enum Task {
-    Local(Transcode),
+    Local(Transcode, fs::File),
     Remote(Download),
 }
 #[derive(Serialize)]
@@ -166,20 +169,20 @@ impl Manager {
             );
             let mgr = self.clone();
             self.tracker.spawn(async move {
-                let result = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => Err("canceled"),
-                    r = timeout(Duration::from_secs(3600), mgr.run(&id, task, &progress, &cancel)) => {
-                        r.unwrap_or(Err("context deadline exceeded"))
-                    }
-                };
+                let result = mgr.run(&id, task, &progress, &cancel).await;
                 let mut jobs = mgr.jobs();
-                let Some(job) = jobs.iter_mut().find(|j| j.id == id) else { return };
+                let Some(job) = jobs.iter_mut().find(|j| j.id == id) else {
+                    return;
+                };
                 match result {
-                    Ok(files) => {
+                    Ok(mut publication) if !cancel.is_cancelled() => {
                         job.state = "done";
-                        job.files = files;
+                        job.files = std::mem::take(&mut publication.files);
                         progress.store(100, Ordering::Relaxed);
+                    }
+                    Ok(publication) => {
+                        drop(publication);
+                        job.state = "canceled";
                     }
                     Err(_) if cancel.is_cancelled() => job.state = "canceled",
                     Err(e) => {
@@ -215,23 +218,16 @@ impl Manager {
         task: Task,
         progress: &AtomicUsize,
         cancel: &CancellationToken,
-    ) -> Result<Vec<String>> {
-        if !self.dir.is_absolute() {
-            return Err("download directory unavailable");
+    ) -> Result<Publication> {
+        if cancel.is_cancelled() {
+            return Err("canceled");
         }
         let stage = self.dir.join(".staging");
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        for d in [&self.dir, &stage] {
-            builder.create(d).map_err(|_| FILE)?;
-            if !d.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-                return Err("unsafe download directory");
-            }
+        prepare(&stage)?;
+        let root = directory(&self.dir)?;
+        let stage_root = directory(&stage)?;
+        if stage_root.parent() != Some(root.as_path()) {
+            return Err(FILE);
         }
         let mut private = tempfile::Builder::new();
         #[cfg(unix)]
@@ -245,11 +241,23 @@ impl Manager {
             .tempdir_in(stage)
             .map_err(|_| FILE)?;
         let path = dir.path();
+        if directory(path)? != stage_root.join(id) {
+            return Err(FILE);
+        }
         match task {
-            Task::Local(q) => q.run(&self.tools().await.1.path, path).await?,
-            Task::Remote(q) if q.preset == "direct" => direct(&q.url, path).await?,
+            Task::Local(q, input) => {
+                q.run(&self.tools().await.1.path, path, input, cancel)
+                    .await?
+            }
+            Task::Remote(q) if q.preset == "direct" => tokio::select! {
+                _=cancel.cancelled()=>return Err("canceled"),
+                r=direct(&q.url,path)=>r?,
+            },
             Task::Remote(q) => {
-                safehttp::validate(&q.url).await?;
+                tokio::select! {
+                    _=cancel.cancelled()=>return Err("canceled"),
+                    r=safehttp::validate(&q.url)=>r?,
+                }
                 let (yt, ff) = self.tools().await;
                 let fmt = if ff.available {
                     format(&q.preset)?
@@ -285,19 +293,105 @@ impl Manager {
                     args.extend(["--write-subs", "--sub-format", "vtt/srt"])
                 }
                 args.extend(["--", &q.url]);
-                companion::run(&yt.path, &args, Some(path), 0, Some(progress))
-                    .await
-                    .map_err(|_| "media download failed")?;
+                directory(path)?;
+                companion::run(
+                    &yt.path,
+                    &args,
+                    Some(path),
+                    0,
+                    Some(progress),
+                    cancel,
+                    Duration::from_secs(3600),
+                )
+                .await?;
             }
         }
-        publish(path, &self.dir, id, cancel)
+        // Flush and publish off the runtime thread so cancellation stays responsive.
+        let cancel = cancel.clone();
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let publication = publish(dir.path(), &root, &id, &cancel)?;
+            dir.close().map_err(|_| FILE)?;
+            Ok(publication)
+        })
+        .await
+        .map_err(|_| FILE)?
     }
 }
-fn publish(dir: &Path, dest: &Path, id: &str, cancel: &CancellationToken) -> Result<Vec<String>> {
+fn directory(path: &Path) -> Result<PathBuf> {
+    check_path(path).map_err(|_| "unsafe media directory")?;
+    if !path.is_dir() {
+        return Err(FILE);
+    }
+    path.canonicalize().map_err(|_| FILE)
+}
+fn prepare(stage: &Path) -> Result<()> {
+    use std::path::Component;
+    if !stage.is_absolute()
+        || stage
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("unsafe download directory");
+    }
+    let builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
+        builder.mode(0o700);
+        builder
+    };
+    let mut current = PathBuf::new();
+    for part in stage.components() {
+        current.push(part);
+        if matches!(part, Component::Normal(_)) {
+            if let Err(e) = builder.create(&current) {
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(FILE);
+                }
+            }
+            directory(&current)?;
+        }
+    }
+    Ok(())
+}
+fn checked_file(path: &Path, root: &Path) -> Result<fs::File> {
+    let file = open_file(path, root).map_err(|_| "unsafe or changed media file")?;
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(FILE);
+    }
+    Ok(file)
+}
+fn same(file: &fs::File, path: &Path, root: &Path) -> Result<()> {
+    let current = checked_file(path, root)?;
+    if file_id(file).map_err(|_| FILE)? != file_id(&current).map_err(|_| FILE)? {
+        return Err("media file changed");
+    }
+    Ok(())
+}
+// Keep rollback armed until the queue lock serializes completion against cancel().
+struct Publication {
+    root: PathBuf,
+    files: Vec<String>,
+    handles: Vec<fs::File>,
+}
+impl Drop for Publication {
+    fn drop(&mut self) {
+        for (name, file) in self.files.iter().zip(&self.handles) {
+            let path = self.root.join(name);
+            if same(file, &path, &self.root).is_ok() {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+fn publish(dir: &Path, dest: &Path, id: &str, cancel: &CancellationToken) -> Result<Publication> {
     static OUTPUT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^media\.(gif|mp4|mkv|webm|mov|m4a|aac|mp3|flac|ogg|opus|wav|m4v|(?:[a-zA-Z0-9_-]{1,32}\.)?(?:vtt|srt|ass|lrc|ttml))$").expect("valid static regex")
     });
-    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+    let stage = directory(dir)?;
+    if !stage.starts_with(dest) || directory(dest)? != dest || stage == dest {
         return Err("unsafe staging directory");
     }
     let mut names = vec![];
@@ -313,18 +407,52 @@ fn publish(dir: &Path, dest: &Path, id: &str, cancel: &CancellationToken) -> Res
         return Err("unexpected file count");
     }
     names.sort();
-    let mut files: Vec<String> = vec![];
+    let mut publication = Publication {
+        root: dest.into(),
+        files: vec![],
+        handles: vec![],
+    };
     for name in names {
-        let target = format!("{id}{}", &name[5..]);
-        if cancel.is_cancelled() || fs::hard_link(dir.join(name), dest.join(&target)).is_err() {
-            for f in files {
-                let _ = fs::remove_file(dest.join(f));
+        if cancel.is_cancelled() {
+            return Err("canceled");
+        }
+        let source = dir.join(&name);
+        let file = checked_file(&source, &stage)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if file.metadata().map_err(|_| FILE)?.nlink() != 1 {
+                return Err("unexpected hard link in staging directory");
             }
+        }
+        if file.metadata().map_err(|_| FILE)?.len() == 0 {
             return Err(FILE);
         }
-        files.push(target)
+        #[cfg(unix)]
+        file.sync_all().map_err(|_| FILE)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let writable = fs::File::options()
+                .write(true)
+                .custom_flags(0x200000)
+                .open(&source)
+                .map_err(|_| FILE)?;
+            same(&writable, &source, &stage)?;
+            writable.sync_all().map_err(|_| FILE)?;
+        }
+        let target = format!("{id}{}", &name[5..]);
+        let path = dest.join(&target);
+        same(&file, &source, &stage)?;
+        if directory(dest)? != dest || cancel.is_cancelled() {
+            return Err(FILE);
+        }
+        fs::hard_link(&source, &path).map_err(|_| FILE)?;
+        publication.files.push(target);
+        publication.handles.push(file);
+        same(publication.handles.last().ok_or(FILE)?, &path, dest)?;
     }
-    Ok(files)
+    Ok(publication)
 }
 async fn direct(raw: &str, dir: &Path) -> Result<()> {
     const TYPES: &[(&str, &str)] = &[
@@ -340,7 +468,9 @@ async fn direct(raw: &str, dir: &Path) -> Result<()> {
         ("audio/aac", "aac"),
         ("audio/webm", "webm"),
     ];
-    safehttp::fetch(raw, 1 << 30, |r| {
+    let root = directory(dir)?;
+    let mut output = PathBuf::new();
+    let (_, file) = safehttp::fetch(raw, 1 << 30, |r| {
         let kind = r
             .content_type
             .split(';')
@@ -368,12 +498,16 @@ async fn direct(raw: &str, dir: &Path) -> Result<()> {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        opts.open(dir.join(format!("media.{ext}")))
-            .map(tokio::fs::File::from_std)
-            .map_err(|_| FILE)
+        if directory(dir)? != root {
+            return Err(FILE);
+        }
+        output = dir.join(format!("media.{ext}"));
+        let file = opts.open(&output).map_err(|_| FILE)?;
+        same(&file, &output, &root)?;
+        Ok(tokio::fs::File::from_std(file))
     })
     .await?;
-    Ok(())
+    same(&file.into_std().await, &output, &root)
 }
 #[cfg(test)]
 mod tests {
@@ -403,7 +537,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("stage");
         fs::create_dir(&dir).unwrap();
-        let publish = || publish(&dir, d.path(), "id", &CancellationToken::new());
+        let root = d.path().canonicalize().unwrap();
+        let publish = || publish(&dir, &root, "id", &CancellationToken::new());
         fs::write(dir.join("media.mp4"), "data").unwrap();
         fs::write(dir.join("media.cmd"), "oops").unwrap();
         assert!(publish().is_err());
@@ -413,6 +548,40 @@ mod tests {
         assert!(publish().is_err());
         assert!(!d.path().join("id.en.vtt").exists());
         fs::remove_file(d.path().join("id.mp4")).unwrap();
-        assert_eq!(publish().unwrap(), ["id.en.vtt", "id.mp4"]);
+        assert_eq!(publish().unwrap().files, ["id.en.vtt", "id.mp4"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reject_unsafe_output_paths() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let alias = root.path().join("alias");
+        symlink(outside.path(), &alias).unwrap();
+        assert!(prepare(&alias.join("downloads/.staging")).is_err());
+        assert!(!outside.path().join("downloads").exists());
+        fs::write(outside.path().join("media.mp4"), "file").unwrap();
+        for path in [alias.as_path(), outside.path()] {
+            assert!(publish(path, root.path(), "job", &CancellationToken::new()).is_err());
+        }
+        let stage = root.path().join("stage");
+        fs::create_dir(&stage).unwrap();
+        symlink(outside.path().join("media.mp4"), stage.join("media.mp4")).unwrap();
+        assert!(publish(&stage, root.path(), "job", &CancellationToken::new()).is_err());
+        assert!(!root.path().join("job.mp4").exists());
+    }
+    #[test]
+    fn rollback_before_commit() {
+        let root = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir_in(root.path()).unwrap();
+        let dest = directory(root.path()).unwrap();
+        fs::write(stage.path().join("media.mp4"), "data").unwrap();
+        let cancel = CancellationToken::new();
+        let pending = publish(stage.path(), &dest, "job", &cancel).unwrap();
+        cancel.cancel();
+        drop(pending);
+        assert!(!dest.join("job.mp4").exists());
+        assert!(publish(stage.path(), &dest, "job", &cancel).is_err());
     }
 }

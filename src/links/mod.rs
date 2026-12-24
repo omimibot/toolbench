@@ -49,12 +49,17 @@ pub fn extract(s: &str) -> String {
             .expect("valid static regex")
     });
     let Some(m) = SHARE.find(s) else {
-        return if BILI.is_match(s.trim()) {
+        return if episode(s.trim()) {
+            format!("https://www.bilibili.com/bangumi/play/{}", s.trim())
+        } else if BILI.is_match(s.trim()) {
             format!("https://www.bilibili.com/video/{}", s.trim())
         } else {
             String::new()
         };
     };
+    if s.trim() == m.as_str() && m.as_str().contains(['?', '#']) {
+        return m.as_str().into();
+    }
     let mut raw = m.as_str().trim_end_matches(['.', ',', ';', '！', '）']);
     for (l, r) in [('(', ')'), ('[', ']'), ('{', '}')] {
         let extra = raw
@@ -87,6 +92,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("arxiv.org", "arXiv"),
     ("doi.org", "DOI"),
     ("xiaohongshu.com", "Xiaohongshu"),
+    ("spotify.com", "Spotify"),
+    ("music.163.com", "NetEase Cloud Music"),
     ("xhslink.com", "Xiaohongshu"),
 ];
 fn tracking(p: &str) -> &str {
@@ -95,7 +102,8 @@ fn tracking(p: &str) -> &str {
             "spm_id_from share_source share_medium share_plat share_session_id vd_source buvid"
         }
         "YouTube" => "si feature",
-        "X" => "s t",
+        "X" => "s",
+        "Spotify" => "si",
         "TikTok" => "_r _t share_app_id",
         "Douyin" => "share_app_id share_iid share_link_id",
         "Reddit" => "share_id",
@@ -103,65 +111,103 @@ fn tracking(p: &str) -> &str {
         _ => "",
     }
 }
-fn clean(raw: &str, platform: &str) -> (String, Vec<String>, Vec<String>) {
-    let unchanged = || (raw.into(), vec![], vec![]);
-    let (base, frag) = raw.split_at(raw.find('#').unwrap_or(raw.len()));
-    let Some((base, q)) = base.split_once('?') else {
-        return unchanged();
-    };
-    let mut keep = vec![];
-    let mut removed = vec![];
-    for part in q.split('&') {
-        let name = part.split('=').next().unwrap_or_default().replace('+', " ");
-        let name = percent_encoding::percent_decode_str(&name).decode_utf8_lossy();
-        let key = name.to_ascii_lowercase();
-        if matches!(
-            key.as_str(),
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+fn episode(s: &str) -> bool {
+    s.strip_prefix("ep")
+        .or_else(|| s.strip_prefix("ss"))
+        .is_some_and(digits)
+}
+fn key(part: &str) -> String {
+    let name = part.split('=').next().unwrap_or_default();
+    percent_encoding::percent_decode_str(name)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+fn signed(k: &str) -> bool {
+    k.starts_with("x-amz-")
+        || k.starts_with("x-goog-")
+        || matches!(
+            k,
             "signature"
                 | "sig"
                 | "sign"
                 | "x-signature"
-                | "x-amz-credential"
-                | "x-goog-credential"
                 | "token"
+                | "access_token"
                 | "expires"
                 | "policy"
                 | "key-pair-id"
-                | "x-amz-signature"
-                | "x-goog-signature"
                 | "w_rid"
                 | "xsec_token"
                 | "auth_key"
                 | "hmac"
                 | "sparams"
                 | "lsig"
-        ) {
-            return (
-                raw.into(),
-                vec![],
-                vec!["Possibly signed URL. Query preserved.".into()],
-            );
-        }
-        if key.starts_with("utm_")
-            || "fbclid gclid dclid msclkid mc_cid mc_eid"
-                .split_whitespace()
-                .chain(tracking(platform).split_whitespace())
-                .any(|k| k == key)
-        {
-            removed.push(name.into_owned())
-        } else {
-            keep.push(part)
-        }
-    }
-    if removed.is_empty() {
-        return unchanged();
-    }
-    let query = if keep.is_empty() {
-        String::new()
-    } else {
-        format!("?{}", keep.join("&"))
+                | "wssecret"
+                | "wstime"
+                | "hdnts"
+                | "hdnea"
+        )
+}
+// Decode keys only. Keep the original order, duplicates, escapes and empty values.
+fn clean(raw: &str, platform: &str) -> (String, Vec<String>, Vec<String>) {
+    let (main, fragment) = raw
+        .split_once('#')
+        .map_or((raw, None), |(a, b)| (a, Some(b)));
+    let (base, query) = main
+        .split_once('?')
+        .map_or((main, None), |(a, b)| (a, Some(b)));
+    let (anchor, params) = match fragment {
+        Some(f) => f
+            .split_once('?')
+            .map_or((None, Some(f)), |(a, b)| (Some(a), Some(b))),
+        None => (None, None),
     };
-    (format!("{base}{query}{frag}"), removed, vec![])
+    let mut removed = vec![];
+    let mut output = base.to_owned();
+    for (prefix, parts) in [("?", query), ("#", params)] {
+        let Some(parts) = parts else { continue };
+        let mut keep = vec![];
+        for part in parts.split('&') {
+            let name = key(part);
+            let k = name.to_ascii_lowercase();
+            if signed(&k) {
+                return (
+                    raw.into(),
+                    vec![],
+                    vec!["Possibly signed URL. Query preserved.".into()],
+                );
+            }
+            // A bare fragment such as #utm_notes can be a section heading.
+            let parameter = prefix == "?" || anchor.is_some() || part.contains('=');
+            if parameter
+                && (k.starts_with("utm_")
+                    || "fbclid gclid dclid msclkid mc_cid mc_eid ttclid twclid gbraid wbraid"
+                        .split_whitespace()
+                        .chain(tracking(platform).split_whitespace())
+                        .any(|a| a == k))
+            {
+                removed.push(name);
+            } else {
+                keep.push(part)
+            }
+        }
+        let route = anchor.filter(|_| prefix == "#");
+        if keep.is_empty() && route.is_none_or(str::is_empty) {
+            continue;
+        }
+        output.push_str(prefix);
+        if let Some(route) = route {
+            output.push_str(route);
+            if !keep.is_empty() {
+                output.push('?')
+            }
+        }
+        output.push_str(&keep.join("&"));
+    }
+    (output, removed, vec![])
 }
 pub fn parse(input: &str, qr: &str) -> Result<Value> {
     let raw = extract(input);
@@ -185,10 +231,28 @@ pub fn parse(input: &str, qr: &str) -> Result<Value> {
             .map(|(_, v)| v.into_owned())
             .unwrap_or_default()
     };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let slug = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+    };
     let mut id = String::new();
-    let canonical = match (platform, p) {
-        ("Bilibili", ["video", v, ..]) => {
+    let mut canonical = match (platform, h, p) {
+        ("Bilibili", "b23.tv", [code, ..])
+        | ("TikTok", "vm.tiktok.com" | "vt.tiktok.com", [code, ..])
+        | ("Douyin", "v.douyin.com", [code, ..])
+        | ("Xiaohongshu", "xhslink.com", [.., code])
+            if slug(code) =>
+        {
+            r["short_code"] = json!(code);
+            r["hint"] = json!("Inspect online to resolve the destination.");
+            cleaned.clone()
+        }
+        ("Bilibili", _, ["bangumi", "play", v, ..]) if episode(v) => {
+            id = v.to_string();
+            format!("https://www.bilibili.com/bangumi/play/{id}")
+        }
+        ("Bilibili", _, ["video", v, ..]) => {
             if !BILI.is_match(v) {
                 return Err(BAD);
             }
@@ -202,7 +266,7 @@ pub fn parse(input: &str, qr: &str) -> Result<Value> {
             r["av"] = json!(av);
             format!("https://www.bilibili.com/video/{id}")
         }
-        ("YouTube", _) => {
+        ("YouTube", _, _) => {
             let v = match p {
                 _ if h == "youtu.be" => p[0].into(),
                 ["watch", ..] => query("v"),
@@ -220,28 +284,72 @@ pub fn parse(input: &str, qr: &str) -> Result<Value> {
                 String::new()
             }
         }
-        ("Douyin", _) => {
-            let v = if let ["video", v, ..] = p {
-                v.to_string()
-            } else {
-                query("modal_id")
+        ("Douyin", _, _) => {
+            let (kind, v) = match p {
+                [kind @ ("video" | "note"), v, ..] => (*kind, v.to_string()),
+                _ => ("video", query("modal_id")),
             };
             if digits(&v) {
                 id = v;
-                format!("https://www.douyin.com/video/{id}")
+                format!("https://www.douyin.com/{kind}/{id}")
             } else {
                 String::new()
             }
         }
-        ("TikTok", [user, "video", v, ..]) if user.starts_with('@') && digits(v) => {
+        (
+            "Xiaohongshu",
+            _,
+            ["explore", v, ..] | ["discovery", "item", v, ..] | ["discovery", v],
+        ) if slug(v) => {
+            id = v.to_string();
+            format!("https://www.xiaohongshu.com/explore/{id}")
+        }
+        (
+            "Spotify",
+            _,
+            [kind @ ("track" | "album" | "playlist" | "artist" | "episode" | "show"), v, ..],
+        ) if slug(v) => {
+            id = v.to_string();
+            format!("https://open.spotify.com/{kind}/{id}")
+        }
+        ("NetEase Cloud Music", _, _) => {
+            let route = u
+                .fragment()
+                .and_then(|f| f.strip_prefix('/'))
+                .and_then(|f| f.split_once('?'));
+            let (kind, v) = route.map_or_else(
+                || (path, query("id")),
+                |(kind, q)| {
+                    (
+                        kind,
+                        url::form_urlencoded::parse(q.as_bytes())
+                            .find(|(k, _)| k == "id")
+                            .map(|(_, v)| v.into_owned())
+                            .unwrap_or_default(),
+                    )
+                },
+            );
+            if matches!(kind, "song" | "album" | "playlist" | "artist" | "mv") && digits(&v) {
+                id = v;
+                format!("https://music.163.com/{kind}?id={id}")
+            } else {
+                String::new()
+            }
+        }
+        ("TikTok", _, [user, "video", v, ..]) if user.starts_with('@') && digits(v) => {
             id = v.to_string();
             format!("https://www.tiktok.com/{user}/video/{id}")
         }
-        ("X", [user, "status", v, ..]) if digits(v) => {
+        ("X", _, ["i", "web", "status", v, ..]) if digits(v) => {
+            id = v.to_string();
+            format!("https://x.com/i/status/{id}")
+        }
+        ("X", _, [user, "status", v, ..]) if digits(v) && slug(user) => {
             id = v.to_string();
             format!("https://x.com/{user}/status/{id}")
         }
-        ("GitHub", _) if p.len() >= 2 && h == "github.com" => {
+        ("GitHub", _, _) if p.len() >= 2 && h == "github.com" => {
+            id = format!("{}/{}", p[0], p[1].strip_suffix(".git").unwrap_or(p[1]));
             let mut v = safehttp::parse(&cleaned)?;
             let _ = v.set_scheme("https");
             let s = v.path().strip_suffix('/').unwrap_or(v.path());
@@ -254,25 +362,71 @@ pub fn parse(input: &str, qr: &str) -> Result<Value> {
             v.set_path(&s);
             v.into()
         }
-        ("Reddit", _) if h == "redd.it" => format!("https://www.reddit.com/comments/{}", p[0]),
-        ("Reddit", _) if format!("/{path}").contains("/comments/") => {
+        ("Reddit", _, _) if h == "redd.it" && slug(p[0]) => {
+            id = p[0].into();
+            format!("https://www.reddit.com/comments/{id}")
+        }
+        ("Reddit", _, _) if format!("/{path}").contains("/comments/") => {
+            if let Some(pair) = p.windows(2).find(|pair| pair[0] == "comments") {
+                id = pair[1].into()
+            }
             format!("https://www.reddit.com/{path}")
         }
-        ("arXiv", ["pdf" | "abs", _, ..]) => {
+        ("arXiv", _, ["pdf" | "abs", _, ..]) => {
             let s = p[1..].join("/");
-            format!(
-                "https://arxiv.org/abs/{}",
-                s.strip_suffix(".pdf").unwrap_or(&s)
-            )
+            id = s.strip_suffix(".pdf").unwrap_or(&s).to_owned();
+            format!("https://arxiv.org/abs/{id}")
         }
-        ("DOI", _) if path.starts_with("10.") && p.len() > 1 => format!("https://doi.org/{path}"),
+        ("DOI", _, _) if path.starts_with("10.") && p.len() > 1 => {
+            id = path.to_owned();
+            format!("https://doi.org/{path}")
+        }
         _ => String::new(),
     };
+    if !warnings.is_empty() {
+        canonical = raw.clone();
+    } else if !canonical.is_empty()
+        && !id.is_empty()
+        && matches!(
+            platform,
+            "YouTube"
+                | "Bilibili"
+                | "X"
+                | "Douyin"
+                | "TikTok"
+                | "Xiaohongshu"
+                | "Spotify"
+                | "Reddit"
+        )
+    {
+        let (main, fragment) = cleaned.split_at(cleaned.find('#').unwrap_or(cleaned.len()));
+        if let Some((_, q)) = main.split_once('?') {
+            for part in q.split('&') {
+                if matches!(
+                    key(part).to_ascii_lowercase().as_str(),
+                    "p" | "t" | "list" | "index" | "start" | "end"
+                ) {
+                    canonical.push(if canonical.contains('?') { '&' } else { '?' });
+                    canonical.push_str(part);
+                }
+            }
+        }
+        canonical.push_str(fragment);
+    }
     if !canonical.is_empty() {
         r["canonical"] = json!(canonical)
     }
     if !id.is_empty() {
-        r["video_id"] = json!(id)
+        r["content_id"] = json!(id);
+        if matches!(platform, "YouTube" | "Bilibili" | "Douyin" | "TikTok" | "X") {
+            r["video_id"] = json!(id)
+        }
+    }
+    if let Some((before, _)) = input.split_once(&raw) {
+        let title = before.trim_matches(|c: char| c.is_whitespace() || "【】《》-:：".contains(c));
+        if !title.is_empty() {
+            r["title"] = json!(truncate(title))
+        }
     }
     if !qr.is_empty() {
         let target = match qr {
@@ -289,14 +443,18 @@ fn truncate(s: &str) -> &str {
 }
 fn metadata(s: &str) -> Value {
     static TAGS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)<!--.*?-->|<script\b.*?</script\s*>|<title\b[^>]*>(.*?)</title\s*>|<(meta|link)\b((?:[^>"']|"[^"]*"|'[^']*')*)>"#).expect("valid static regex")
+        Regex::new(r#"(?is)<!--.*?(?:-->|\z)|<script\b.*?(?:</script\s*>|\z)|<title\b[^<>]*>([^<]*)|<(meta|link)\b((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>"#).expect("valid static regex")
     });
     static ATTR: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?i)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
             .expect("valid static regex")
     });
     let mut out = json!({"title":"","og:title":"","og:description":"","og:site_name":"","og:image":"","canonical":""});
-    let field = |s: &str| json!(truncate(html_escape::decode_html_entities(s).trim()));
+    let field = |s: &str| {
+        let decoded = html_escape::decode_html_entities(s);
+        let normalized = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
+        json!(truncate(&normalized))
+    };
     for t in TAGS.captures_iter(s) {
         if let Some(title) = t.get(1) {
             if out["title"] == "" {
@@ -307,12 +465,16 @@ fn metadata(s: &str) -> Value {
         let mut a = std::collections::HashMap::new();
         for v in ATTR.captures_iter(attrs.as_str()) {
             if let Some(value) = (2..=4).find_map(|i| v.get(i)) {
-                a.insert(v[1].to_ascii_lowercase(), value.as_str());
+                a.entry(v[1].to_ascii_lowercase()).or_insert(value.as_str());
             }
         }
         let get = |k: &str| a.get(k).copied().unwrap_or("");
         if t[2].eq_ignore_ascii_case("link") {
-            if get("rel").eq_ignore_ascii_case("canonical") && out["canonical"] == "" {
+            if get("rel")
+                .split_ascii_whitespace()
+                .any(|r| r.eq_ignore_ascii_case("canonical"))
+                && out["canonical"] == ""
+            {
                 out["canonical"] = field(get("href"))
             }
         } else {
@@ -321,14 +483,33 @@ fn metadata(s: &str) -> Value {
             } else {
                 get("property")
             }
+            .trim()
             .to_ascii_lowercase();
             if matches!(
                 key.as_str(),
-                "og:title" | "og:site_name" | "og:description" | "og:image"
-            ) && out[&key] == ""
+                "og:title"
+                    | "og:site_name"
+                    | "og:description"
+                    | "og:image"
+                    | "og:url"
+                    | "og:type"
+                    | "og:video"
+                    | "twitter:title"
+                    | "twitter:description"
+                    | "twitter:image"
+                    | "twitter:card"
+                    | "twitter:site"
+                    | "description"
+            ) && out[&key].as_str().is_none_or(str::is_empty)
             {
                 out[key] = field(get("content"))
             }
+        }
+    }
+    for key in ["og:title", "twitter:title", "title"] {
+        if out[key].as_str().is_some_and(|s| !s.is_empty()) {
+            out["display_title"] = out[key].clone();
+            break;
         }
     }
     out
@@ -424,5 +605,29 @@ mod tests {
         assert_eq!(m["og:title"], "A > B");
         assert_eq!(m["canonical"], "/hello");
         assert_eq!(m["og:site_name"], "x");
+    }
+    #[test]
+    fn resilient_cards() {
+        let m = metadata(
+            r#"<title>  Broken &amp; title
+        <meta property='og:title' content='unterminated>
+        <META CONTENT="" PROPERTY=og:title>
+        <meta content='中文 &#x1F680; &#233; &quot;&apos;&lt;&gt;' property=OG:TITLE>
+        <meta property="og:title" content=conflict>
+        <meta content=summary name=twitter:card>
+        <meta name=twitter:title content="fallback">
+        <meta content='a &amp; b' property='og:description'>
+        <link href=/x?a=1&amp;b=2 rel='alternate CANONICAL'>"#,
+        );
+        assert_eq!(m["title"], "Broken & title");
+        assert_eq!(m["display_title"], "中文 🚀 é \"'<>");
+        assert_eq!(m["twitter:title"], "fallback");
+        assert_eq!(m["twitter:card"], "summary");
+        assert_eq!(m["og:description"], "a & b");
+        assert_eq!(m["canonical"], "/x?a=1&b=2");
+        assert_eq!(
+            metadata("<title>Page</title><meta name=twitter:title content=Card>")["display_title"],
+            "Card"
+        );
     }
 }

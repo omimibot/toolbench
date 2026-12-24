@@ -59,7 +59,7 @@ fn syntax(raw: &str, local: bool) -> Result<(Url, Option<IpAddr>)> {
             return Err(INVALID);
         }
     }
-    if auth.contains(['@', '%']) || auth.ends_with(':') {
+    if auth.is_empty() || auth.contains(['@', '%']) || auth.ends_with(':') {
         return Err(INVALID);
     }
     let u = Url::parse(raw).map_err(|_| INVALID)?;
@@ -223,7 +223,11 @@ pub struct Metadata {
     pub content_type: String,
 }
 fn redirect(raw: &str, loc: &str) -> Result<String> {
-    if loc.is_empty() || loc.contains([' ', '\\']) || loc.chars().any(char::is_control) {
+    if loc.len() > 16384
+        || loc.is_empty()
+        || loc.contains([' ', '\\'])
+        || loc.chars().any(char::is_control)
+    {
         return Err(INVALID);
     }
     let base = parse(raw)?;
@@ -312,6 +316,48 @@ mod tests {
             assert!(syntax(&format!("http://{host}"), true).is_err())
         }
         assert!(parse("http://[::ffff:8.8.8.8]:80/").is_ok());
+    }
+    #[test]
+    fn redirect_rechecks_each_authority() {
+        let first = redirect("https://example.org/start", "../next").unwrap();
+        let second = redirect(&first, "//example.com/end").unwrap();
+        assert_eq!(second, "https://example.com/end");
+        for hop in [&first, &second] {
+            for host in [
+                "127.0.0.1",
+                "10.0.0.1",
+                "172.31.1.1",
+                "192.168.1.1",
+                "100.64.0.1",
+                "169.254.169.254",
+                "[::1]",
+                "[fd00::1]",
+                "[fe80::1]",
+                "[::ffff:127.0.0.1]",
+                "[::ffff:a00:1]",
+                "[::ffff:100.64.0.1]",
+                "2130706433",
+                "example.com@localhost",
+            ] {
+                for prefix in ["http://", "https://", "//"] {
+                    assert!(
+                        redirect(hop, &format!("{prefix}{host}/")).is_err(),
+                        "{host}"
+                    );
+                }
+            }
+            for loc in [
+                "file:///tmp/test",
+                "ftp://example.org/",
+                "data:,hello",
+                "javascript:void(0)",
+                "///127.0.0.1",
+                "https:/example.com",
+                "//localhost:80",
+            ] {
+                assert!(redirect(hop, loc).is_err(), "{loc}");
+            }
+        }
     }
     #[tokio::test]
     async fn single_hop() {

@@ -74,7 +74,7 @@ fn checked(p: &Path) -> Result<Metadata> {
     }
     Ok(m)
 }
-fn check(p: &Path) -> Result<()> {
+pub(crate) fn check(p: &Path) -> Result<()> {
     for a in p.ancestors() {
         checked(a)?;
     }
@@ -108,7 +108,7 @@ pub fn inbox(dir: &str, id: &str) -> Result<PathBuf> {
     Ok(dest)
 }
 #[cfg(windows)]
-fn identity(f: &File) -> Result<(u64, u64)> {
+pub(crate) fn identity(f: &File) -> Result<(u64, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::*;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -122,7 +122,7 @@ fn identity(f: &File) -> Result<(u64, u64)> {
     ))
 }
 #[cfg(unix)]
-fn identity(f: &File) -> Result<(u64, u64)> {
+pub(crate) fn identity(f: &File) -> Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let m = f.metadata().map_err(err)?;
     Ok((m.dev(), m.ino()))
@@ -135,7 +135,7 @@ fn contained(p: &Path, root: &Path) -> Result<PathBuf> {
     }
     Ok(canonical)
 }
-fn open(p: &Path, root: &Path) -> Result<File> {
+pub(crate) fn open(p: &Path, root: &Path) -> Result<File> {
     let canonical = contained(p, root)?;
     let mut opts = fs::OpenOptions::new();
     opts.read(true);

@@ -91,6 +91,18 @@ const server = spawn(
     await click(".note-list button");
     assert.equal(await page.inputValue("#note textarea"), "secret note text");
     await page.goto(base + "/#/links/clean");
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await fill("#shared", "https://example.org/?utm_source=abc\nep123");
+    await click("#batch");
+    assert.equal(
+      await page.inputValue("#result textarea"),
+      "https://example.org/\nhttps://www.bilibili.com/bangumi/play/ep123",
+    );
+    await click("#copy-all");
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      await page.inputValue("#result textarea"),
+    );
     await fill(
       "#shared",
       "【视频】https://www.bilibili.com/video/BV17x411w7KC?spm_id_from=abc&utm_x=1&p=2。",
@@ -101,6 +113,11 @@ const server = spawn(
       "https://www.bilibili.com/video/BV17x411w7KC?p=2",
     );
     assert.match(await page.innerText("#result"), /av170001/);
+    await click("#copy-canonical");
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      "https://www.bilibili.com/video/BV17x411w7KC?p=2",
+    );
     await click("#next");
     await click("#qr");
     await page.waitForFunction(

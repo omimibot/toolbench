@@ -35,7 +35,8 @@ export function mount(el, { tool, signal, api, navigate }) {
  <div class="row"><select id="target" aria-label="QR content"><option value="cleaned">Cleaned URL</option><option value="original">Original URL</option></select><button class="tonal" id="qr">Generate QR</button><button class="primary" id="inspect">Inspect online</button></div>
  <small>QR generation is offline. Inspect contacts the original URL and follows public redirects.</small>`
        : `
- <div class="row"><button class="primary" id="parse">Clean &amp; parse</button><small>Offline · Recognized signatures keep their query parameters</small></div>`
+ <div class="row"><button class="primary" id="parse">Clean &amp; parse</button><button class="outline" id="batch">Clean lines</button></div>
+ <small>Offline · Paste one link per line for batch cleaning (up to 50). Signed URLs may contain private access tokens. Review before sharing.</small>`
  }
  </article><div id="result" aria-live="polite"></div>${
    media
@@ -50,7 +51,9 @@ export function mount(el, { tool, signal, api, navigate }) {
      : ""
  }</div>`;
   $("#shared").value = draft;
+  let revision = 0;
   $("#shared").oninput = (e) => {
+    revision++;
     draft = e.target.value;
     $("#result").replaceChildren();
   };
@@ -71,33 +74,82 @@ export function mount(el, { tool, signal, api, navigate }) {
   const show = (html) => {
     result.innerHTML = `<article class="stack">${html}</article>`;
   };
-  if (!media && !inspect)
-    action($("#parse"), async () => {
-      const { platform, cleaned, av, ...details } = await parse();
+  function copy(selector, text) {
+    action($(selector), async () => {
+      await navigator.clipboard.writeText(text);
+      snack("Copied");
+    });
+  }
+  if (!media && !inspect) {
+    action($("#batch"), async () => {
+      const lines = $("#shared")
+        .value.split(/\r?\n/)
+        .map((input, i) => ({ input: input.trim(), line: i + 1 }))
+        .filter((row) => row.input);
+      if (!lines.length || lines.length > 50)
+        return snack("Enter 1 to 50 non-empty lines");
+      const request = ++revision;
+      const cleaned = [],
+        notes = [];
+      for (const { input, line } of lines) {
+        try {
+          const data = await call("parse", { input });
+          cleaned.push(data.cleaned);
+          if (data.warnings?.length)
+            notes.push("Line " + line + " · " + data.warnings.join(" "));
+        } catch (e) {
+          if (signal.aborted) return;
+          notes.push("Line " + line + " · " + e.message);
+        }
+        if (request !== revision) return;
+      }
+      const text = cleaned.join("\n");
       show(
-        `<h2>${esc(platform)}</h2><label>Cleaned URL<input readonly value="${esc(cleaned)}"></label><div class="row"><button class="tonal" id="copy">Copy cleaned URL</button><button class="outline" id="next">Inspect &amp; QR</button></div>` +
+        `<h2>${cleaned.length} of ${lines.length} links cleaned</h2>` +
+          (text
+            ? `<label>Cleaned URLs<textarea readonly>${esc(text)}</textarea></label><div><button class="tonal" id="copy-all">Copy cleaned URLs</button></div>`
+            : "") +
+          notes.map((note) => `<small>${esc(note)}</small>`).join(""),
+      );
+      if (text) copy("#copy-all", text);
+    });
+    action($("#parse"), async () => {
+      const request = ++revision;
+      const { platform, cleaned, av, ...details } = await parse();
+      if (request !== revision) return;
+      show(
+        `<h2>${esc(platform)}</h2><label>Cleaned URL<input readonly value="${esc(cleaned)}"></label><div class="row"><button class="tonal" id="copy">Copy cleaned URL</button>${details.canonical ? '<button class="outline" id="copy-canonical">Copy canonical URL</button>' : ""}<button class="outline" id="next">Inspect &amp; QR</button></div>` +
           fields({ ...details, AV: av ? "av" + av : null }),
       );
-      action($("#copy"), async () => {
-        await navigator.clipboard.writeText(cleaned);
-        snack("Copied");
-      });
+      copy("#copy", cleaned);
+      if (details.canonical) copy("#copy-canonical", details.canonical);
       $("#next").onclick = () => navigate("links", "inspect");
     });
+  }
   if (inspect) {
     action($("#qr"), async () => {
-      const data = await parse($("#target").value);
+      const request = ++revision;
+      const choice = $("#target").value;
+      const data = await parse(choice);
+      if (request !== revision) return;
       show(
         `<img class="link-qr" alt="URL QR code" src="${esc(data.qr)}">` +
           fields({
-            encoded: data[$("#target").value],
+            encoded: data[choice],
             warnings: data.warnings,
           }),
       );
     });
-    action($("#inspect"), async () =>
-      show(fields(await call("inspect", { url: (await parse()).original }))),
-    );
+    action($("#inspect"), async () => {
+      const request = ++revision;
+      const { display_title, status, final_url, canonical, ...metadata } =
+        await call("inspect", { url: (await parse()).original });
+      if (request !== revision) return;
+      show(
+        `<h2>${esc(display_title || "Page metadata")}</h2>` +
+          fields({ status, final_url, canonical, ...metadata }),
+      );
+    });
   }
   if (!media) return;
   let timer,
@@ -109,7 +161,9 @@ export function mount(el, { tool, signal, api, navigate }) {
       const s = await call("media/status");
       if (n !== sequence) return;
       const describe = (t) =>
-        t.available ? t.version + " · " + t.path : "Unavailable";
+        t.available
+          ? t.version + " · " + t.path
+          : [t.path, t.diagnostic || "Unavailable"].filter(Boolean).join(" · ");
       $("#status").innerHTML =
         fields({
           "yt-dlp": describe(s.yt_dlp),

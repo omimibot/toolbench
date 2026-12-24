@@ -4,6 +4,7 @@ mod files;
 mod http;
 pub use files::filename;
 use files::Item;
+pub(crate) use files::{check as check_path, identity as file_id, open as open_file};
 use ring::hmac;
 use serde_json::{json, Value};
 use std::{
