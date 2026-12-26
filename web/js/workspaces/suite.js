@@ -146,7 +146,7 @@ const definitions = {
   ua: ["analyze/ua", area("User-Agent"), "Parse User-Agent"],
   "ip-convert": [
     "system/ip-convert",
-    field("input", "IPv4, IPv6 or decimal", "192.168.1.1"),
+    field("input", "IPv4, IPv6, decimal or 0x hex", "192.168.1.1"),
     "Convert address",
   ],
 
@@ -277,8 +277,8 @@ const definitions = {
   classic: [
     "ctf/classic",
     area("Input") +
-      `<div class="field-grid">${select("Algorithm", "algorithm", { morse: "Morse · ITU", nato: "NATO phonetic", braille: "Unicode Braille", base58: "Base58 · Bitcoin", base85: "Base85 · ASCII85", vigenere: "Vigenère", gzip: "Gzip" })}${select("Direction", "mode", { encode: "Encode", decode: "Decode" })}</div>
-<label hidden>Key<input name="key"></label><div hidden>${select("Gzip format", "format", { base64: "Base64", hex: "Hex" })}</div>`,
+      `<div class="field-grid">${select("Algorithm", "algorithm", { morse: "Morse · ITU", nato: "NATO phonetic", braille: "Unicode Braille", base58: "Base58 · Bitcoin", base85: "Base85 · ASCII85", vigenere: "Vigenère", caesar: "Caesar", rot13: "ROT13", atbash: "Atbash", rail_fence: "Rail Fence", gzip: "Gzip", zlib: "Zlib" })}${select("Direction", "mode", { encode: "Encode", decode: "Decode" })}</div>
+<label hidden>Key<input name="key"></label><div hidden>${select("Compressed format", "format", { base64: "Base64", hex: "Hex" })}</div>`,
     "Run",
   ],
 
@@ -363,8 +363,19 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
   if (form.base) form.base.value = "10";
   if (id === "classic")
     form.algorithm.onchange = () => {
-      form.key.parentElement.hidden = form.algorithm.value !== "vigenere";
-      form.format.closest("div").hidden = form.algorithm.value !== "gzip";
+      const algo = form.algorithm.value;
+      form.key.parentElement.hidden = ![
+        "vigenere",
+        "caesar",
+        "rail_fence",
+      ].includes(algo);
+      form.key.placeholder =
+        {
+          vigenere: "A–Z",
+          caesar: "Shift (default 3)",
+          rail_fence: "2–1024 rails",
+        }[algo] || "";
+      form.format.closest("div").hidden = !["gzip", "zlib"].includes(algo);
     };
   if (id === "regex-test")
     chips(
@@ -410,10 +421,12 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       pre.hidden = true;
       raw = values.map((row) => row.join("\t")).join("\n");
     }
-    if (id === "search") {
+    if (["search", "manifest"].includes(id) && (d.skipped || d.truncated))
       note(
-        `${d.files_scanned} files scanned · ${d.matches.length} matches${d.truncated ? " · Partial results" : ""}`,
+        `Partial results · ${d.skipped} entries skipped · ${d.skipped_dirs} directories`,
       );
+    if (id === "search") {
+      note(`${d.files_scanned} files scanned · ${d.matches.length} matches`);
       rows(
         ["File", "Line", "Column", "Snippet"],
         d.matches.map((m) => [m.file, m.line, m.column, m.snippet]),
@@ -561,7 +574,7 @@ export function suite(el, { tool, api, jump, workspace, signal }) {
       form.input.value = d.colon;
       note(
         [
-          d.vendor,
+          d.broadcast ? "Broadcast" : d.vendor,
           d.multicast ? "Multicast" : "Unicast",
           d.local ? "Locally administered" : "Universally administered",
         ].join(" · "),

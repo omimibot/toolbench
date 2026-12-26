@@ -42,9 +42,6 @@ fn safe_root(p: &Path) -> Result<()> {
     directory(p)
 }
 pub(super) fn reserved(name: &str) -> bool {
-    if !cfg!(windows) {
-        return false;
-    }
     let base = name
         .split('.')
         .next()
@@ -208,7 +205,11 @@ fn plan(q: &Query, journal: &Path) -> Result<Batch> {
                 dir: m.is_dir(),
                 size: m.len() as i64,
                 modified: stamp(&m)?,
-                conflict: if valid(&next) {
+                conflict: if reserved(&next) {
+                    "Reserved Windows device name".into()
+                } else if next.ends_with(['.', ' ']) {
+                    "Trailing dot or space".into()
+                } else if valid(&next) {
                     String::new()
                 } else {
                     "Invalid filename".into()
@@ -218,7 +219,9 @@ fn plan(q: &Query, journal: &Path) -> Result<Batch> {
         for ids in targets.into_values().filter(|v| v.len() > 1) {
             for i in ids {
                 if let Some(row) = rows.get_mut(i) {
-                    row.conflict = "Destination collision".into()
+                    if row.conflict.is_empty() {
+                        row.conflict = "Destination collision (case-insensitive)".into()
+                    }
                 }
             }
         }

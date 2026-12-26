@@ -465,7 +465,7 @@ fn certificate(b: &[u8], tls: bool) -> Result<Value> {
             .flat_map(|k| m[k].as_array().into_iter().flatten())
             .collect::<Vec<_>>();
         return Ok(
-            json!({"subject":m["subject"],"issuer":m["issuer"],"sha256":m["sha256"],"sans":sans,"expiry":after.format(&Rfc3339)?,"days_remaining":left as i64}),
+            json!({"subject":m["subject"],"issuer":m["issuer"],"sha256":m["sha256"],"sans":sans,"expiry":after.format(&Rfc3339)?,"days_remaining":left.floor() as i64,"expired":left<0.,"not_yet_valid":c.validity().not_before.to_datetime()>OffsetDateTime::now_utc()}),
         );
     }
     let (alg, bits) = info(c.public_key());

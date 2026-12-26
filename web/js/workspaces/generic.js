@@ -18,7 +18,7 @@ import {
   chart,
 } from "../core.js";
 const recipes =
-  "b64e b64d b32e b32d b58e b58d b85e b85d morse_e morse_d nato_e nato_d gzip_e gzip_d to_hex from_hex urle urld rot13 rot:5 atbash rev xor:0x41 md5 sha1 sha256 sha512 crc32";
+  "b64e b64d b64url_e b64url_d b32e b32d b58e b58d b85e b85d base85_d morse_e morse_d nato_e nato_d gzip_e gzip_d zlib_e zlib_d html_d binary octal decimal to_hex from_hex urle urld rot13 rot:5 atbash rev xor:0x41 md5 sha1 sha256 sha512 crc32";
 const recipe =
   select("operation", "Operation", recipes) +
   '<div class="row"><input id="step" aria-label="Edit operation or key" value="b64e"><button type="button" class="outline" id="add">+ Add step</button></div><div class="row" id="steps"></div>';
@@ -43,7 +43,7 @@ const forms = {
   cidr: [
     "dev/cidr",
     field("input", "IPv4 or IPv6 prefix", "192.168.1.0/24") +
-      field("other", "Check address (optional)", "192.168.1.10"),
+      field("other", "Check address or subnet (optional)", "192.168.1.10"),
     "Calculate",
   ],
   color: [
@@ -348,6 +348,28 @@ function output(el, data) {
           .slice(0, 250)
           .map((v) => [esc(v.name), esc(v.warnings.join(", ")) || "—"]),
       );
+  if (data.trace) {
+    html += "<h2>Output</h2><pre>" + esc(data.output.slice(0, 4096)) + "</pre>";
+    if (data.output.length > 4096)
+      html +=
+        "<small>Showing the first 4,096 characters. Copy for the complete output.</small>";
+    if (data.trace.length)
+      html += table(
+        ["Step", "Bytes in → out", "Preview"],
+        data.trace.map((step, i) => [
+          i + 1 + " · " + esc(step.operation),
+          step.input_bytes + " → " + step.output_bytes,
+          esc(step.preview),
+        ]),
+      );
+    if (data.stop_reason) html += tags({ "Stopped at": data.stop_reason });
+  }
+  if (data.skipped !== undefined)
+    html += tags({
+      Skipped: data.skipped,
+      "Directories skipped": data.skipped_dirs,
+      Scan: data.truncated ? "Partial results" : "Complete",
+    });
   if (data.candidates)
     html += Array.isArray(data.candidates)
       ? table(
@@ -397,6 +419,36 @@ function output(el, data) {
       (data.last_error
         ? '<div class="error">' + esc(data.last_error) + "</div>"
         : "");
+  if (data.entropy_overall !== undefined) {
+    html += tags({
+      "Shannon entropy": data.entropy_overall.toFixed(3) + " bits/byte",
+      "Block size": fmt(data.block),
+    });
+    if (data.high_entropy.length)
+      html +=
+        "<h2>High entropy</h2><p>Compressed, packed or encrypted data can produce these peaks.</p>" +
+        table(
+          ["Byte offset", "Length", "Peak bits/byte"],
+          data.high_entropy.map((v) => [
+            v.offset,
+            fmt(v.length),
+            v.peak.toFixed(3),
+          ]),
+        );
+    for (const [label, lines] of [
+      ["ASCII", data.ascii],
+      ["UTF-16LE", data.utf16le],
+    ])
+      if (lines?.length)
+        html +=
+          "<details><summary>" +
+          label +
+          " strings · " +
+          lines.length +
+          "</summary><pre>" +
+          esc(lines.join("\n")) +
+          "</pre></details>";
+  }
   if (data.entropy) html += chart(data.entropy, "Entropy by block");
   if (data.timeline)
     html += chart(
@@ -435,9 +487,9 @@ function output(el, data) {
     !data.values &&
     !data.sha256 &&
     !data.explain
-      ? "<details><summary>Full result</summary><pre></pre></details>"
-      : "<pre></pre>");
-  el.querySelector("pre").textContent = raw;
+      ? "<details><summary>Full result</summary><pre data-raw></pre></details>"
+      : "<pre data-raw></pre>");
+  el.querySelector("[data-raw]").textContent = raw;
   el.querySelector("button").onclick = async () => {
     try {
       await navigator.clipboard.writeText(raw);

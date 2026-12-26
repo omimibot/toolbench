@@ -37,9 +37,13 @@ fn hostname(q: &Query) -> Result<&str> {
         .trim();
     let h = h.strip_suffix('.').unwrap_or(h);
     ensure!(
-        h.contains('.')
-            && !h.ends_with('.')
-            && !h.contains(['/', ':', '?', '#'])
+        h.len() <= 253
+            && h.split('.').all(|part| !part.is_empty()
+                && part.len() <= 63
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            && h.contains('.')
             && h.parse::<IpAddr>().is_err()
             && safehttp::parse(&format!("https://{h}")).is_ok(),
         "expected a fully qualified hostname"
@@ -245,10 +249,9 @@ async fn http(q: &Query) -> Result<Value> {
                 "reserved header: {k}"
             );
             let v = v.as_str().unwrap_or_default();
-            req.headers_mut().insert(
-                hyper::header::HeaderName::from_bytes(k.as_bytes())?,
-                v.parse()?,
-            );
+            let name = hyper::header::HeaderName::from_bytes(k.as_bytes())?;
+            ensure!(!req.headers().contains_key(&name), "duplicate header: {k}");
+            req.headers_mut().insert(name, v.parse()?);
             curl.push_str(&format!(" -H {}", quote(&format!("{k}: {v}"))))
         }
     }
@@ -419,9 +422,11 @@ async fn handshake(h: &str, stream: TcpStream) -> Result<Value> {
         .iter()
         .map(|b| crypto::peer(b))
         .collect::<Result<Vec<_>>>()?;
+    ensure!(!chain.is_empty(), "missing TLS certificate chain");
     let version = match state.protocol_version() {
         Some(rustls::ProtocolVersion::TLSv1_3) => "TLS 1.3",
-        _ => "TLS 1.2",
+        Some(rustls::ProtocolVersion::TLSv1_2) => "TLS 1.2",
+        _ => bail!("unknown TLS version"),
     };
     let cipher = format!(
         "{:?}",

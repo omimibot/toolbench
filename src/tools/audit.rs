@@ -92,21 +92,56 @@ fn risk(s: &str) -> Result<Value> {
             return Ok(json!({"engine":"reproof","report":v}));
         }
     }
-    let nested = Regex::new(r"\(([^()]*)\)(?:[*+]|\{\d+,\d*\})")?;
-    let quantified = Regex::new(r"[*+]|\{\d+,\d*\}")?;
+    use regex_syntax::ast::{Ast, RepetitionKind, RepetitionRange};
     let mut warnings = vec![];
-    for m in nested.captures_iter(s) {
-        if quantified.is_match(&m[1]) {
-            warnings.push(format!("nested quantifier {}", &m[0]))
+    let Ok(ast) = regex_syntax::ast::parse::Parser::new().parse(s) else {
+        return Ok(
+            json!({"engine":"static heuristic","risk":null,"warnings":["Invalid or unsupported pattern. Risk unknown."]}),
+        );
+    };
+    let mut pending = vec![(&ast, false)];
+    while let Some((node, repeated)) = pending.pop() {
+        if warnings.len() >= 64 {
+            break;
         }
-        let mut parts = m[1]
-            .strip_prefix("?:")
-            .unwrap_or(&m[1])
-            .split('|')
-            .collect::<Vec<_>>();
-        parts.sort_unstable();
-        if parts.windows(2).any(|w| w[1].starts_with(w[0])) {
-            warnings.push(format!("overlapping alternatives {}", &m[0]))
+        match node {
+            Ast::Group(g) => pending.push((&g.ast, repeated)),
+            Ast::Concat(c) => pending.extend(c.asts.iter().map(|a| (a, repeated))),
+            Ast::Repetition(r) => {
+                let variable = match r.op.kind {
+                    RepetitionKind::Range(RepetitionRange::Exactly(_)) => false,
+                    RepetitionKind::Range(RepetitionRange::Bounded(lo, hi)) => lo != hi,
+                    _ => true,
+                };
+                if repeated && variable {
+                    warnings.push(format!(
+                        "nested quantifier at byte {}",
+                        r.op.span.start.offset
+                    ))
+                }
+                pending.push((
+                    &r.ast,
+                    repeated || variable && !matches!(r.op.kind, RepetitionKind::ZeroOrOne),
+                ))
+            }
+            Ast::Alternation(a) => {
+                if repeated {
+                    let mut parts = a
+                        .asts
+                        .iter()
+                        .map(|p| &s[p.span().start.offset..p.span().end.offset])
+                        .collect::<Vec<_>>();
+                    parts.sort_unstable();
+                    if parts.windows(2).any(|w| w[1].starts_with(w[0])) {
+                        warnings.push(format!(
+                            "overlapping alternatives at byte {}",
+                            a.span.start.offset
+                        ))
+                    }
+                }
+                pending.extend(a.asts.iter().map(|a| (a, repeated)))
+            }
+            _ => (),
         }
     }
     Ok(json!({"engine":"static heuristic","risk":!warnings.is_empty(),"warnings":warnings}))
@@ -272,8 +307,9 @@ fn headers(q: &Query) -> Result<Value> {
                 .get_mut(&last)
                 .and_then(|v| v.last_mut())
                 .ok_or_else(|| anyhow!(err))?;
+            ensure!(hyper::header::HeaderValue::from_str(line).is_ok(), "{err}");
             v.push(' ');
-            v.push_str(line.trim());
+            v.push_str(&line.trim().to_ascii_lowercase());
             continue;
         }
         let (k, v) = line.split_once(':').ok_or_else(|| anyhow!(err))?;
@@ -291,6 +327,10 @@ fn headers(q: &Query) -> Result<Value> {
     let mut score = 0;
     let mut findings = vec![];
     let mut add = |name: &str, weight, pass: bool, advice: &str| {
+        let pass = pass
+            && (name == "Set-Cookie"
+                || h.get(&name.to_ascii_lowercase())
+                    .is_some_and(|v| v.len() == 1));
         let status = if pass {
             score += weight;
             "pass"

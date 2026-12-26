@@ -3,7 +3,7 @@ export function rename(el, api, signal) {
   const check = (key, label) =>
     `<label class="row"><input type="checkbox" name="${key}">${label}</label>`;
   el.innerHTML = `<div class="stack"><article><form class="stack"><h2>PowerRename</h2>${field("path", "Directory", "Absolute path")}<div class="grid">${field("find", "Find", "Text or regular expression")}${field("replace", "Replace", "Replacement or $1")}${field("template", "Optional template", "{name}-{n:03}{ext}")}${select("case", "Case", "none lower upper title")}</div>
- <small>Templates run after replacement on every entry. {ext} includes the dot. Keep the directory idle during changes.</small>
+ <small>Templates run after replacement on every entry. {ext} includes the dot. Names must be valid on Windows. Collisions ignore case. Keep the directory idle during changes.</small>
  <div class="row">${check("regex", "Regex")}${check("recursive", "Recursive")}${check("include_dirs", "Include directories")}</div>
  <div class="row"><button class="primary">Preview</button><button type="button" class="tonal" disabled id="apply">Apply</button></div></form></article>
  <article class="stack" id="diff" aria-live="polite"></article>
@@ -17,7 +17,11 @@ export function rename(el, api, signal) {
   const rows = (d) =>
     table(
       ["Before", "After", "Conflict"],
-      d.rows.map((r) => [esc(r.before), esc(r.after), esc(r.conflict || "")]),
+      d.rows.map((r) => [
+        esc(r.before),
+        esc(r.after),
+        r.conflict ? `<span class="error">${esc(r.conflict)}</span>` : "",
+      ]),
     );
   let preview;
   async function history() {

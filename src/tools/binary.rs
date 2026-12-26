@@ -257,11 +257,22 @@ fn magic(b: &[u8]) -> &'static str {
         (b"Rar!", "RAR"),
         (b"BZh", "BZIP2"),
         (b"\xfd7zXZ", "XZ"),
+        (b"\x28\xb5\x2f\xfd", "ZSTD"),
+        (b"SQLite format 3\0", "SQLite"),
+        (b"\xfe\xed\xfa\xce", "Mach-O"),
+        (b"\xce\xfa\xed\xfe", "Mach-O"),
+        (b"\xfe\xed\xfa\xcf", "Mach-O"),
+        (b"\xcf\xfa\xed\xfe", "Mach-O"),
+        (b"\xca\xfe\xba\xbe", "Mach-O"),
+        (b"\xbe\xba\xfe\xca", "Mach-O"),
         (b"RIFF", "RIFF"),
         (b"OggS", "OGG"),
         (b"fLaC", "FLAC"),
         (b"\x00asm", "WASM"),
     ];
+    if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        return "WebP";
+    }
     for &(p, k) in HEADERS {
         if b.starts_with(p) {
             return k;
@@ -289,39 +300,119 @@ fn tail(b: &[u8], k: &str) -> usize {
     };
     b.len().saturating_sub(end.unwrap_or(b.len()))
 }
+fn entropy(freq: &[usize; 256], size: usize) -> f64 {
+    freq.iter()
+        .filter(|&&n| n != 0)
+        .map(|&n| {
+            let p = n as f64 / size as f64;
+            -p * p.log2()
+        })
+        .sum()
+}
+fn histogram(b: &[u8]) -> [usize; 256] {
+    let mut freq = [0; 256];
+    for &c in b {
+        freq[c as usize] += 1
+    }
+    freq
+}
+fn high_entropy(b: &[u8]) -> Vec<Value> {
+    let window = b.len().clamp(512, 1024);
+    let mut ranges = Vec::<(usize, usize, f64)>::new();
+    if b.len() < window {
+        return vec![];
+    }
+    for start in (0..=b.len() - window)
+        .step_by(window / 2)
+        .chain(std::iter::once(b.len() - window))
+    {
+        let end = start + window;
+        let bits = entropy(&histogram(&b[start..end]), window);
+        if bits < 7.5 {
+            continue;
+        }
+        if let Some(last) = ranges.last_mut().filter(|r| start <= r.1) {
+            last.1 = end;
+            last.2 = last.2.max(bits);
+        } else if ranges.len() < 64 {
+            ranges.push((start, end, bits))
+        } else {
+            break;
+        }
+    }
+    ranges
+        .into_iter()
+        .map(|(start, end, peak)| json!({"offset":start,"length":end-start,"peak":peak}))
+        .collect()
+}
+// Anchor on a BOM or two Latin characters at either byte alignment. Accept
+// mixed scripts and surrogate pairs through a terminator, without appending
+// arbitrary binary suffixes to unterminated ASCII runs.
+fn wide_strings(b: &[u8]) -> Result<Vec<String>> {
+    let anchor = regex::bytes::Regex::new(r"(?-u:\xff\xfe|(?:[\x20-\x7e\xa0-\xff]\x00){2,256})")?;
+    let mut out = vec![];
+    let mut consumed = 0;
+    for m in anchor.find_iter(b) {
+        if m.start() < consumed {
+            continue;
+        }
+        let bom = m.as_bytes() == [255, 254];
+        let start = if bom { m.end() } else { m.start() };
+        let mut words = Vec::new();
+        let mut terminated = false;
+        for pair in b[start..].as_chunks::<2>().0.iter().take(256) {
+            let n = u16::from_le_bytes([pair[0], pair[1]]);
+            if n < 32 {
+                terminated = n == 0;
+                break;
+            }
+            words.push(n)
+        }
+        if !bom && !terminated {
+            words.truncate(m.len() / 2)
+        }
+        if words.len() < 4 {
+            continue;
+        }
+        if let Ok(text) = String::from_utf16(&words) {
+            if !text.chars().any(char::is_control) {
+                consumed = start + words.len() * 2;
+                out.push(text);
+                if out.len() == 200 {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
 pub(super) fn inspect(q: &Query) -> Result<Value> {
     let b = q.read()?;
     let k = magic(&b);
     let block = b.len().div_ceil(1024).max(256);
+    let mut overall = [0; 256];
     let mut ent = vec![];
     for v in b.chunks(block) {
-        let mut freq = [0; 256];
-        for c in v {
-            freq[*c as usize] += 1
+        let freq = histogram(v);
+        for (n, count) in overall.iter_mut().zip(freq) {
+            *n += count
         }
-        ent.push(
-            freq.into_iter()
-                .filter(|n| *n > 0)
-                .map(|n| {
-                    let p = n as f64 / v.len() as f64;
-                    -p * p.log2()
-                })
-                .sum::<f64>(),
-        )
+        ent.push(entropy(&freq, v.len()));
     }
-    let strings = |pat| -> Result<Vec<String>> {
-        Ok(regex::bytes::Regex::new(pat)?
-            .find_iter(&b)
-            .take(200)
-            .map(|m| String::from_utf8_lossy(m.as_bytes()).replace('\0', ""))
-            .collect())
-    };
-    let ascii = strings("[ -~]{4,512}")?;
-    let wide = strings(r"(?:[ -~]\x00){4,256}")?;
+    let ascii = regex::bytes::Regex::new("[ -~]{4,512}")?
+        .find_iter(&b)
+        .take(200)
+        .map(|m| String::from_utf8_lossy(m.as_bytes()).into_owned())
+        .collect::<Vec<_>>();
+    let wide = wide_strings(&b)?;
     let mut flags = hunt(&b);
-    flags.extend(hunt(wide.join(" ").as_bytes()));
+    for flag in hunt(wide.join(" ").as_bytes()) {
+        if !flags.contains(&flag) {
+            flags.push(flag)
+        }
+    }
     Ok(
-        json!({"magic":k,"bytes":b.len(),"trailing":tail(&b,k),"entropy":(!ent.is_empty()).then_some(ent),"block":block,"ascii":(!ascii.is_empty()).then_some(ascii),"utf16le":wide,"flags":flags}),
+        json!({"entropy_overall":entropy(&overall,b.len()),"high_entropy":high_entropy(&b),"magic":k,"bytes":b.len(),"trailing":tail(&b,k),"entropy":(!ent.is_empty()).then_some(ent),"block":block,"ascii":(!ascii.is_empty()).then_some(ascii),"utf16le":wide,"flags":flags}),
     )
 }
 #[derive(Default)]
@@ -350,8 +441,9 @@ impl Audit {
         let p = name.replace('\\', "/");
         let mut warnings = vec![];
         if p.starts_with('/')
-            || p.split('/').any(|c| c == "..")
-            || p.as_bytes().get(1) == Some(&b':')
+            || p.contains([':', '\0'])
+            || p.split('/')
+                .any(|c| c.trim_end_matches(' ') == ".." || rename::reserved(c))
         {
             warnings.push("unsafe path")
         }
@@ -394,6 +486,8 @@ fn zip(a: &mut Audit, b: &[u8]) -> Result<String> {
         "{err}"
     );
     let mut pos = le32(&end[16..]);
+    let central_start = pos;
+    let mut remaining = central_start;
     let count = le16(&end[10..]);
     ensure!(count <= 10000, "archive entry limit exceeded");
     for _ in 0..count {
@@ -406,10 +500,25 @@ fn zip(a: &mut Audit, b: &[u8]) -> Result<String> {
         let z = x + le16(&c[32..]);
         ensure!(z <= c.len() && c[8] & 1 == 0, "{err}");
         let local = b
-            .get(le32(&c[42..])..at)
+            .get(le32(&c[42..])..central_start)
             .filter(|v| v.len() >= 30 && v.starts_with(b"PK\x03\x04"))
             .ok_or_else(|| anyhow!(err))?;
         let start = 30 + le16(&local[26..]) + le16(&local[28..]);
+        ensure!(
+            local.get(30..30 + le16(&local[26..])) == Some(&c[46..n])
+                && local[6] & 1 == 0
+                && le16(&local[8..]) == le16(&c[10..]),
+            "ZIP local header mismatch"
+        );
+        let declared = le32(&c[24..]);
+        ensure!(
+            declared <= (16 << 20) - a.expanded,
+            "expanded archive exceeds 16 MiB"
+        );
+        ensure!(
+            declared <= archive_limit(le32(&c[20..])),
+            "ZIP compression ratio exceeds limit"
+        );
         let compressed = local
             .get(
                 start
@@ -418,6 +527,9 @@ fn zip(a: &mut Audit, b: &[u8]) -> Result<String> {
                         .ok_or_else(|| anyhow!(err))?,
             )
             .ok_or_else(|| anyhow!(err))?;
+        remaining = remaining
+            .checked_sub(compressed.len())
+            .ok_or_else(|| anyhow!("overlapping ZIP entries"))?;
         let src: Box<dyn Read + '_> = match le16(&c[10..]) {
             0 => Box::new(compressed),
             8 => Box::new(DeflateDecoder::new(compressed)),
@@ -428,7 +540,7 @@ fn zip(a: &mut Audit, b: &[u8]) -> Result<String> {
             le16(&c[40..]) & 0xf000 == 0xa000,
             &String::from_utf8_lossy(&c[x..z]),
             &c[n..x],
-            src,
+            src.take(declared as u64 + 1),
         )?;
         ensure!(
             bytes.len() == le32(&c[24..]) && crc32fast::hash(&bytes) as usize == le32(&c[16..]),
@@ -438,6 +550,9 @@ fn zip(a: &mut Audit, b: &[u8]) -> Result<String> {
     }
     ensure!(pos == at, "{err}");
     Ok(String::from_utf8_lossy(&end[22..]).into_owned())
+}
+fn archive_limit(compressed: usize) -> usize {
+    compressed.saturating_mul(200).clamp(64 << 10, 32 << 20)
 }
 pub(super) fn archive(q: &Query) -> Result<Value> {
     let b = q.read()?;
@@ -456,7 +571,7 @@ pub(super) fn archive(q: &Query) -> Result<Value> {
             "BZIP2" => Box::new(bzip2_rs::DecoderReader::new(&b[..])),
             _ => Box::new(&b[..]),
         };
-        let mut tar = tar::Archive::new(reader.take(32 << 20));
+        let mut tar = tar::Archive::new(reader.take(archive_limit(b.len()) as u64));
         for file in tar.entries()? {
             let mut file = file?;
             let name = String::from_utf8_lossy(&file.path_bytes()).into_owned();
@@ -564,5 +679,22 @@ fn tar_and_expansion() -> Result<()> {
     assert_eq!(a.entries[0]["warnings"], json!(["unsafe path", "link"]));
     assert_eq!(a.entries[1]["warnings"][1], "shadowed duplicate");
     assert!(a.entry("x", false, "", &[], std::io::repeat(0)).is_err());
+    Ok(())
+}
+
+#[test]
+fn signatures_and_mixed_wide_text() -> Result<()> {
+    for (b, kind) in [
+        (b"\xcf\xfa\xed\xfe".as_slice(), "Mach-O"),
+        (b"SQLite format 3\0", "SQLite"),
+        (b"\x28\xb5\x2f\xfd", "ZSTD"),
+        (b"\0asm", "WASM"),
+    ] {
+        assert_eq!(magic(b), kind);
+    }
+    let mut data = vec![0xa1];
+    data.extend("flag{é🌲東京}\0".encode_utf16().flat_map(u16::to_le_bytes));
+    assert_eq!(wide_strings(&data)?, ["flag{é🌲東京}"]);
+    assert_eq!(entropy(&[0; 256], 0), 0.);
     Ok(())
 }

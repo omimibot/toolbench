@@ -75,23 +75,50 @@ fn cidr(q: &Query, s: &str) -> Result<Value> {
     }
     out["first"] = json!(first);
     out["last"] = json!(last);
-    if !q.s("other").is_empty() {
-        out["contains"] = json!(p.contains(&q.s("other").trim().parse::<IpAddr>()?))
+    out["usable"] = if first.is_ipv4() && bits > 1 {
+        json!(((1u64 << bits) - 2).to_string())
+    } else {
+        json!(total)
+    };
+    let other = q.s("other").trim();
+    if !other.is_empty() {
+        let net = if other.contains('/') {
+            other.parse::<ipnet::IpNet>()?
+        } else {
+            ipnet::IpNet::from(other.parse::<IpAddr>()?)
+        };
+        out["contains"] = json!(p.contains(&net));
+        out["overlap"] = json!(p.contains(&net) || net.contains(&p));
     }
     Ok(out)
 }
 fn ip(s: &str) -> Result<Value> {
     ensure!(!s.contains('%'), "omit the interface zone");
+    let lower = s.to_ascii_lowercase();
     let ip = s
         .parse::<IpAddr>()
         .ok()
         .or_else(|| {
+            if let Some(hex) = lower.strip_prefix("0x") {
+                if hex.is_empty() || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    return None;
+                }
+                return match hex.len() {
+                    1..=8 => u32::from_str_radix(hex, 16)
+                        .ok()
+                        .map(|n| Ipv4Addr::from_bits(n).into()),
+                    32 => u128::from_str_radix(hex, 16)
+                        .ok()
+                        .map(|n| Ipv6Addr::from_bits(n).into()),
+                    _ => None,
+                };
+            }
             s.parse::<u32>()
                 .ok()
                 .filter(|_| !s.starts_with('+'))
                 .map(|n| Ipv4Addr::from(n).into())
         })
-        .ok_or_else(|| anyhow!("enter an IPv4, IPv6 or unsigned 32-bit decimal address"))?;
+        .ok_or_else(|| anyhow!("enter an IPv4, IPv6, 0x hex or unsigned 32-bit decimal address"))?;
     let v = match ip {
         IpAddr::V4(a) => a.to_ipv6_mapped(),
         IpAddr::V6(v) => v,
@@ -110,6 +137,12 @@ fn ip(s: &str) -> Result<Value> {
             out["ptr"] = json!(format!("{d}.{c}.{b}.{a}.in-addr.arpa"));
             return Ok(out);
         }
+    }
+    if !out["decimal"].is_number() {
+        let n = v.to_bits();
+        out["decimal"] = json!(n.to_string());
+        out["hex"] = json!(format!("0x{n:032x}"));
+        out["binary"] = json!(format!("{n:0128b}"));
     }
     out["ptr"] = json!(
         expanded
@@ -186,7 +219,7 @@ fn mac(q: &Query, s: &str) -> Result<Value> {
     let eui = [b[0] ^ 2, b[1], b[2], 255, 254, b[3], b[4], b[5]];
     let local = Ipv6Addr::from_bits((0xfe80u128 << 112) | u64::from_be_bytes(eui) as u128);
     Ok(
-        json!({"colon":colon,"hyphen":colon.replace(':',"-"),"dot":format!("{}.{}.{}",&bare[..4],&bare[4..8],&bare[8..]),"bare":bare,"oui":colon[..8],"vendor":vendor,"multicast":b[0]&1!=0,"local":b[0]&2!=0,"eui64":eui.map(|v|format!("{v:02X}")).join(":"),"link_local":local}),
+        json!({"colon":colon,"hyphen":colon.replace(':',"-"),"dot":format!("{}.{}.{}",&bare[..4],&bare[4..8],&bare[8..]),"bare":bare,"oui":colon[..8],"global_unicast":b[0]&3==0 && b!=[0;6],"broadcast":b==[255;6],"vendor":vendor,"multicast":b[0]&1!=0,"local":b[0]&2!=0,"eui64":eui.map(|v|format!("{v:02X}")).join(":"),"link_local":local}),
     )
 }
 fn mode(s: &str) -> Option<u16> {

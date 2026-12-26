@@ -1,9 +1,9 @@
 use super::*;
+use std::time::{Duration, Instant};
 use std::{
     fs::{File, Metadata},
     io,
 };
-use walkdir::WalkDir;
 pub(super) fn link(m: &Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -74,21 +74,121 @@ fn checked(path: &Path, info: &Metadata) -> Result<File> {
     }
     Ok(file)
 }
-fn hash(p: &Path, m: &Metadata, partial: bool) -> Result<String> {
-    let n = if partial { m.len().min(4096) } else { m.len() };
-    let mut h = Sha256::new();
-    let mut f = checked(p, m)?.take(n + u64::from(!partial));
-    ensure!(
-        io::copy(&mut f, &mut h)? == n,
-        "file changed during hashing"
-    );
-    Ok(HEXLOWER.encode(&h.finalize()))
+const MAX_DEPTH: usize = 64;
+struct Scan {
+    pending: Vec<(PathBuf, usize)>,
+    deadline: Instant,
+    remaining: usize,
+    path_bytes: usize,
+    skipped: usize,
+    skipped_dirs: usize,
+    truncated: bool,
 }
-fn walk(root: &Path) -> walkdir::IntoIter {
-    WalkDir::new(root)
-        .follow_root_links(false)
-        .sort_by_file_name()
-        .into_iter()
+impl Scan {
+    fn new(root: &Path) -> Self {
+        Self {
+            pending: vec![(root.to_owned(), 0)],
+            deadline: Instant::now() + Duration::from_secs(10),
+            remaining: 100_000,
+            path_bytes: 32 << 20,
+            skipped: 0,
+            skipped_dirs: 0,
+            truncated: false,
+        }
+    }
+    fn report(&self, mut result: Value) -> Value {
+        result["skipped"] = json!(self.skipped);
+        result["skipped_dirs"] = json!(self.skipped_dirs);
+        result["truncated"] = json!(self.truncated || self.skipped > 0);
+        result
+    }
+    fn expired(&mut self) -> bool {
+        let expired = Instant::now() >= self.deadline;
+        self.truncated |= expired;
+        expired
+    }
+    // Charge entries before sorting, including errors and filtered children.
+    fn next_file(&mut self, search: Option<&Query>) -> Option<(PathBuf, Metadata)> {
+        while let Some((p, depth)) = self.pending.pop() {
+            if self.expired() {
+                break;
+            }
+            let Ok(m) = p.symlink_metadata() else {
+                self.skipped += 1;
+                continue;
+            };
+            if link(&m) {
+                self.skipped += 1;
+                continue;
+            }
+            if m.is_file() {
+                return Some((p, m));
+            }
+            if !m.is_dir() {
+                continue;
+            }
+            if depth >= MAX_DEPTH || self.remaining == 0 {
+                self.skipped_dirs += 1;
+                self.skipped += 1;
+                self.truncated = true;
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&p) else {
+                self.skipped_dirs += 1;
+                self.skipped += 1;
+                continue;
+            };
+            let start = self.pending.len();
+            for entry in entries {
+                if self.remaining == 0 || self.expired() {
+                    self.truncated = true;
+                    break;
+                }
+                self.remaining -= 1;
+                let Ok(e) = entry else {
+                    self.skipped += 1;
+                    continue;
+                };
+                if let Some(q) = search {
+                    let name = e.file_name();
+                    let name = name.to_string_lossy();
+                    if matches!(&*name, ".git" | "node_modules")
+                        || q.0["skip_hidden"] != false && name.starts_with('.')
+                    {
+                        continue;
+                    }
+                }
+                let path = e.path();
+                let Some(left) = self.path_bytes.checked_sub(path.as_os_str().len()) else {
+                    self.remaining = 0;
+                    self.truncated = true;
+                    break;
+                };
+                self.path_bytes = left;
+                self.pending.push((path, depth + 1));
+            }
+            self.pending[start..].sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        }
+        None
+    }
+    fn hash(&mut self, p: &Path, m: &Metadata, partial: bool) -> Result<String> {
+        let n = if partial { m.len().min(4096) } else { m.len() };
+        let mut f = checked(p, m)?.take(n.saturating_add(u64::from(!partial)));
+        let mut h = Sha256::new();
+        let mut buf = [0; 65536];
+        let mut read = 0;
+        loop {
+            ensure!(!self.expired(), "scan deadline exceeded");
+            let len = f.read(&mut buf)?;
+            if len == 0 {
+                break;
+            }
+            h.update(&buf[..len]);
+            read += len as u64;
+        }
+        ensure!(read == n, "file changed during hashing");
+        Ok(HEXLOWER.encode(&h.finalize()))
+    }
 }
 fn top(items: impl IntoIterator<Item = (String, u64)>) -> Vec<Value> {
     let mut v = items.into_iter().collect::<Vec<_>>();
@@ -107,39 +207,24 @@ pub(super) fn disk(q: &Query, dups: bool) -> Result<Value> {
     );
     let mut sizes = BTreeMap::<u64, Vec<PathBuf>>::new();
     let mut files = Vec::new();
-    let mut total = 0;
-    let mut skipped = 0;
-    let mut it = walk(&root);
-    while let Some(entry) = it.next() {
-        let e = match entry {
-            Ok(e) => e,
-            Err(e) if e.depth() == 0 => return Err(e.into()),
-            Err(_) => {
-                skipped += 1;
-                continue;
-            }
-        };
-        let p = e.path();
-        let Ok(m) = p.symlink_metadata() else {
-            skipped += 1;
-            if e.file_type().is_dir() {
-                it.skip_current_dir()
-            }
-            continue;
-        };
-        if link(&m) {
-            if e.file_type().is_dir() {
-                it.skip_current_dir()
-            }
-            continue;
-        }
-        if !m.is_file() {
-            continue;
-        }
+    let mut total = 0u64;
+    let mut scan = Scan::new(&root);
+    while let Some((path, m)) = scan.next_file(None) {
+        let p = path.as_path();
         let p = p.strip_prefix(".").unwrap_or(p);
         let n = m.len();
-        total += n;
+        let Some(next_total) = total.checked_add(n) else {
+            scan.truncated = true;
+            break;
+        };
+        total = next_total;
         if dups {
+            // Duplicate paths must round-trip through JSON without aliasing
+            // distinct on-disk names via Unicode replacement characters.
+            if p.to_str().is_none() {
+                scan.skipped += 1;
+                continue;
+            }
             sizes.entry(n).or_default().push(p.to_owned());
             continue;
         }
@@ -148,7 +233,7 @@ pub(super) fn disk(q: &Query, dups: bool) -> Result<Value> {
             files.insert(i, (p.display().to_string(), n));
             files.truncate(20)
         }
-        let name = e.file_name().to_string_lossy();
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
         let k = name
             .rfind('.')
             .map(|i| name[i..].to_lowercase())
@@ -163,28 +248,34 @@ pub(super) fn disk(q: &Query, dups: bool) -> Result<Value> {
         }
     }
     if !dups {
-        return Ok(
-            json!({"bytes":total,"files":top(files),"directories":top(dirs),"extensions":top(ext),"skipped":skipped}),
-        );
+        return Ok(scan.report(
+            json!({"bytes":total,"files":top(files),"directories":top(dirs),"extensions":top(ext)}),
+        ));
     }
     let mut groups = vec![];
     let mut savings = 0;
-    for (n, paths) in sizes {
+    'sizes: for (n, paths) in sizes {
+        if paths.len() < 2 {
+            continue;
+        }
         let mut buckets = vec![paths];
         for partial in [true, false] {
             let mut next = vec![];
             for group in buckets.into_iter().filter(|g| g.len() > 1) {
                 let mut by_hash = BTreeMap::<String, Vec<PathBuf>>::new();
                 for p in group {
+                    if scan.expired() {
+                        break 'sizes;
+                    }
                     let sum = p
                         .symlink_metadata()
                         .ok()
                         .filter(|m| m.len() == n)
-                        .and_then(|m| hash(&p, &m, partial).ok());
+                        .and_then(|m| scan.hash(&p, &m, partial).ok());
                     if let Some(key) = sum {
                         by_hash.entry(key).or_default().push(p)
                     } else {
-                        skipped += 1
+                        scan.skipped += 1
                     }
                 }
                 next.extend(by_hash.into_values().filter(|g| g.len() > 1))
@@ -200,7 +291,7 @@ pub(super) fn disk(q: &Query, dups: bool) -> Result<Value> {
             groups.push(json!({"keep":g[0],"duplicates":g[1..],"bytes":save}))
         }
     }
-    Ok(json!({"dry_run":true,"groups":groups,"potential_bytes":savings,"skipped":skipped}))
+    Ok(scan.report(json!({"dry_run":true,"groups":groups,"potential_bytes":savings})))
 }
 fn relative(root: &Path, p: &Path) -> Result<String> {
     Ok(p.strip_prefix(root)?
@@ -234,78 +325,47 @@ pub(super) fn search(q: &Query) -> Result<Value> {
     );
     let mut matches = vec![];
     let mut scanned = 0;
-    let mut truncated = false;
+
     let mut candidates = 0;
     let mut data = vec![];
-    let mut it = walk(&root);
-    'files: for visited in 0.. {
-        let Some(entry) = it.next() else { break };
-        let e = match entry {
-            Ok(e) => e,
-            Err(e) if e.depth() == 0 => return Err(e.into()),
-            Err(_) => {
-                truncated = true;
-                continue;
-            }
-        };
-        if visited > 100000 {
-            truncated = true;
-            break;
-        }
-        let name = e.file_name().to_string_lossy();
-        if matches!(&*name, ".git" | "node_modules")
-            || visited > 0 && q.0["skip_hidden"] != false && name.starts_with('.')
-        {
-            if e.file_type().is_dir() {
-                it.skip_current_dir()
-            }
-            continue;
-        }
-        let Ok(m) = e.path().symlink_metadata() else {
-            truncated = true;
-            if e.file_type().is_dir() {
-                it.skip_current_dir()
-            }
-            continue;
-        };
-        if link(&m) {
-            if e.file_type().is_dir() {
-                it.skip_current_dir()
-            }
-            continue;
-        }
-        if !m.is_file() || !q.s("glob").is_empty() && !glob.matches(&name) {
+    let mut scan = Scan::new(&root);
+    'files: while let Some((path, m)) = scan.next_file(Some(q)) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !q.s("glob").is_empty() && !glob.matches(&name) {
             continue;
         }
         if candidates >= files {
-            truncated = true;
+            scan.truncated = true;
             break;
         }
         candidates += 1;
         if m.len() > size as u64 {
-            truncated = true;
+            scan.skipped += 1;
             continue;
         }
-        let Ok(mut f) = checked(e.path(), &m) else {
-            truncated = true;
+        let Ok(mut f) = checked(&path, &m) else {
+            scan.skipped += 1;
             continue;
         };
         data.resize(m.len() as usize, 0);
         let (head, tail) = data.split_at_mut(4096.min(m.len() as usize));
         if f.read_exact(head).is_err() {
-            truncated = true;
+            scan.skipped += 1;
             continue;
         }
         if head.contains(&0) {
             continue;
         }
         if f.read_exact(tail).is_err() {
-            truncated = true;
+            scan.skipped += 1;
             continue;
         }
         scanned += 1;
         let mut rest = data.as_slice();
         for line_no in 1.. {
+            if line_no % 1024 == 1 && scan.expired() {
+                break 'files;
+            }
             if rest.is_empty() {
                 break;
             }
@@ -316,16 +376,16 @@ pub(super) fn search(q: &Query) -> Result<Value> {
             rest = next;
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             for m in re.find_iter(line) {
-                if matches.len() == hits {
-                    truncated = true;
+                if matches.len() == hits || scan.expired() {
+                    scan.truncated = true;
                     break 'files;
                 }
                 let start = m.start().saturating_sub(80);
-                matches.push(json!({"file":relative(&root,e.path())?,"line":line_no,"column":m.start()+1,"snippet":String::from_utf8_lossy(&line[start..line.len().min(start+320)])}))
+                matches.push(json!({"file":relative(&root,&path)?,"line":line_no,"column":m.start()+1,"snippet":String::from_utf8_lossy(&line[start..line.len().min(start+320)])}))
             }
         }
     }
-    Ok(json!({"matches":matches,"files_scanned":scanned,"truncated":truncated}))
+    Ok(scan.report(json!({"matches":matches,"files_scanned":scanned})))
 }
 fn valid(s: &str) -> bool {
     !s.contains(['\\', ':', '\r', '\n', '\0'])
@@ -335,43 +395,31 @@ fn valid(s: &str) -> bool {
 pub(super) fn manifest(q: &Query) -> Result<Value> {
     let root = root(q)?;
     let mut total = 0;
-    let mut sum = |p: &Path, m: &Metadata| -> Result<String> {
-        ensure!(m.len() <= (1 << 30) - total, "manifest exceeds 1 GiB");
-        total += m.len();
-        hash(p, m, false)
-    };
+    let mut scan = Scan::new(&root);
     if q.s("mode") == "generate" {
         let mut out = String::new();
         let mut count = 0;
-        let mut it = walk(&root);
-        for visited in 1.. {
-            let Some(e) = it.next() else { break };
-            let e = e?;
-            ensure!(visited <= 100000, "too many directory entries");
-            let p = e.path();
-            let m = p.symlink_metadata()?;
-            if link(&m) {
-                if e.file_type().is_dir() {
-                    it.skip_current_dir()
-                }
-                continue;
-            }
-            if !m.is_file() {
-                continue;
-            }
+        while let Some((path, m)) = scan.next_file(None) {
+            let p = path.as_path();
             let name = relative(&root, p)?;
-            ensure!(
-                p.to_str().is_some() && valid(&name),
-                "unsupported manifest filename"
-            );
-            ensure!(
-                count < 5000 && out.len() + 67 + name.len() <= 2 << 20,
-                "manifest exceeds 5000 files or 2 MiB"
-            );
-            out.push_str(&format!("{}  {name}\n", sum(p, &m)?));
+            if p.to_str().is_none() || !valid(&name) {
+                scan.skipped += 1;
+                continue;
+            }
+            if count >= 5000 || out.len() + 67 + name.len() > 2 << 20 || m.len() > (1 << 30) - total
+            {
+                scan.truncated = true;
+                break;
+            }
+            let Ok(sum) = scan.hash(p, &m, false) else {
+                scan.skipped += 1;
+                continue;
+            };
+            total += m.len();
+            out.push_str(&format!("{sum}  {name}\n"));
             count += 1;
         }
-        return Ok(json!({"manifest":out,"files":count,"bytes":total}));
+        return Ok(scan.report(json!({"manifest":out,"files":count,"bytes":total})));
     }
     ensure!(q.s("mode") == "verify", "choose generate or verify");
     let mut results = vec![];
@@ -393,7 +441,10 @@ pub(super) fn manifest(q: &Query) -> Result<Value> {
         );
         let name = &line[66..];
         let mut status = "UNSAFE";
-        if valid(name) {
+        if scan.expired() {
+            break;
+        }
+        if valid(name) && name.split('/').count() <= MAX_DEPTH {
             let mut p = root.clone();
             let mut parts = name.split('/').peekable();
             while let Some(part) = parts.next() {
@@ -404,6 +455,10 @@ pub(super) fn manifest(q: &Query) -> Result<Value> {
                         status = "MISSING";
                         break;
                     }
+                    Err(_) => {
+                        scan.skipped += 1;
+                        break;
+                    }
                     _ => break,
                 };
                 if parts.peek().is_some() {
@@ -411,11 +466,19 @@ pub(super) fn manifest(q: &Query) -> Result<Value> {
                         break;
                     }
                 } else if m.is_file() {
-                    status = if sum(&p, &m)?.eq_ignore_ascii_case(&line[..64]) {
-                        "OK"
-                    } else {
-                        "MISMATCH"
+                    if m.len() > (1 << 30) - total {
+                        scan.truncated = true;
+                        break;
                     }
+                    total += m.len();
+                    status = match scan.hash(&p, &m, false) {
+                        Ok(sum) if sum.eq_ignore_ascii_case(&line[..64]) => "OK",
+                        Ok(_) => "MISMATCH",
+                        Err(_) => {
+                            scan.skipped += 1;
+                            "UNSAFE"
+                        }
+                    };
                 }
             }
         }
@@ -423,7 +486,7 @@ pub(super) fn manifest(q: &Query) -> Result<Value> {
         results.push(json!({"file":name,"status":status}))
     }
     ensure!(!results.is_empty(), "paste a SHA256SUMS manifest");
-    Ok(json!({"counts":counts,"results":results,"files":results.len(),"bytes":total}))
+    Ok(scan.report(json!({"counts":counts,"results":results,"files":results.len(),"bytes":total})))
 }
 #[cfg(test)]
 mod tests {
@@ -460,6 +523,25 @@ mod tests {
         assert!(search(&q).is_err());
         Ok(())
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn duplicate_paths_and_unique_sizes() -> Result<()> {
+        use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+        let d = tempfile::tempdir()?;
+        let root = d.path();
+        for name in ["a", "b"] {
+            fs::write(root.join(name), b"abc")?
+        }
+        fs::write(root.join(std::ffi::OsStr::from_bytes(b"bad\xff")), b"abc")?;
+        let unique = root.join("unique");
+        fs::write(&unique, b"abcd")?;
+        fs::set_permissions(&unique, fs::Permissions::from_mode(0o000))?;
+        let result = disk(&Query(json!({"path":root})), true)?;
+        assert_eq!(result["potential_bytes"], 3);
+        assert_eq!(result["skipped"], 1);
+        Ok(())
+    }
+
     #[test]
     fn manifest_paths() -> Result<()> {
         let d = tempfile::tempdir()?;
@@ -499,4 +581,24 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[test]
+fn traversal_budgets() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let mut path = d.path().to_owned();
+    for _ in 0..MAX_DEPTH {
+        path.push("d");
+        std::fs::create_dir(&path)?
+    }
+    std::fs::write(path.join("beyond"), b"hidden")?;
+    let mut scan = Scan::new(d.path());
+    assert!(scan.next_file(None).is_none() && scan.truncated);
+    let mut scan = Scan::new(d.path());
+    scan.remaining = 1;
+    assert!(scan.next_file(None).is_none() && scan.truncated);
+    let mut scan = Scan::new(d.path());
+    scan.deadline = Instant::now();
+    assert!(scan.next_file(None).is_none() && scan.truncated);
+    Ok(())
 }
