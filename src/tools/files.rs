@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(disk(&q, false)?["bytes"], 4097 * 3);
         for name in ["sub/a.go", ".hidden.go", ".git/a.go", "node_modules/a.go"] {
             let p = root.join(name);
-            fs::create_dir_all(p.parent().unwrap())?;
+            fs::create_dir_all(p.parent().expect("duplicate prefix and search fixture"))?;
             fs::write(p, "first\r\n  Foo. foo.")?
         }
         fs::write(root.join("binary.go"), "foo.\0")?;
@@ -512,7 +512,7 @@ mod tests {
             Query(json!({"path":root,"glob":"*.go","query":"foo.","case_insensitive":true}));
         let d = search(&q)?;
         assert_eq!(d["files_scanned"], 1);
-        assert_eq!(d["matches"].as_array().unwrap().len(), 2);
+        assert_eq!(d["matches"].as_array().expect("expected array").len(), 2);
         assert_eq!(d["matches"][0]["column"], 3);
         q.0["skip_hidden"] = json!(false);
         q.0["max_matches"] = json!(1);

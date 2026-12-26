@@ -187,7 +187,7 @@ fn punctuation() {
     let v = csv_explore(&Query(
         json!({"input":"Last, First;Score\nAda;3\nBob;12","sort_column":"Score"}),
     ))
-    .unwrap();
+    .expect("punctuation fixture");
     assert_eq!(v["delimiter"], ";");
     assert_eq!(v["rows"][0][1], "3")
 }
@@ -198,11 +198,18 @@ fn preview_limits() {
     let v = csv_explore(&Query(
         json!({"input":input,"delimiter":"semicolon","export":"markdown"}),
     ))
-    .unwrap();
+    .expect("preview limits fixture");
     assert_eq!(v["truncated"], true);
     assert_eq!(v["total"], 5000);
-    assert_eq!(v["rows"].as_array().unwrap().len(), 200);
-    assert_eq!(v["export"].as_str().unwrap().matches(r"x\|y").count(), 5000);
+    assert_eq!(v["rows"].as_array().expect("expected array").len(), 200);
+    assert_eq!(
+        v["export"]
+            .as_str()
+            .expect("expected string")
+            .matches(r"x\|y")
+            .count(),
+        5000
+    );
     for input in ["", "a;a\nx;y", "a;b\n1", "\"broken"] {
         assert!(csv_explore(&Query(json!({"input":input,"delimiter":"semicolon"}))).is_err());
     }

@@ -201,8 +201,11 @@ fn camel(s: &str) -> String {
     let mut out = String::new();
     for (i, v) in s.split('-').enumerate() {
         if i > 0 && !v.is_empty() {
-            out += &v[..1].to_ascii_uppercase();
-            out += &v[1..]
+            let mut chars = v.chars();
+            if let Some(first) = chars.next() {
+                out.push(first.to_ascii_uppercase());
+                out += chars.as_str()
+            }
         } else {
             out += v
         }
@@ -322,7 +325,7 @@ fn react() {
     let v = jsx(&Query(
         json!({"input":"<label for=a style=\"font-size: 2em\"><input readonly>{x}</label>"}),
     ))
-    .unwrap();
+    .expect("react fixture");
     assert_eq!(v["output"],"<label htmlFor=\"a\" style={{ fontSize: \"2em\" }}><input readOnly />&#123;x&#125;</label>");
     assert!(tokens("a{color:rgb(").is_err());
 }
@@ -379,8 +382,11 @@ fn qr_payloads() {
         ),
         (json!({"mode":"text","input":"<script>"}), "<script>"),
     ] {
-        let v = qr(&Query(q)).unwrap();
+        let v = qr(&Query(q)).expect("qr payloads fixture");
         assert_eq!(v["payload"], payload);
-        assert!(!v["svg"].as_str().unwrap().contains("<script>"));
+        assert!(!v["svg"]
+            .as_str()
+            .expect("expected string")
+            .contains("<script>"));
     }
 }

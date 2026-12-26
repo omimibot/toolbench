@@ -69,7 +69,22 @@ impl Emitter<'_> {
             "rust" => 2,
             _ => 3,
         };
+        if nullable && g.types.is_empty() && index == 1 {
+            return Ok(("null".into(), optional));
+        }
         let mut ty = match kind {
+            "any" if index == 1 && !g.types.is_empty() => {
+                let mut variants = vec![];
+                for t in &g.types {
+                    let subset: Vec<_> = values
+                        .iter()
+                        .copied()
+                        .filter(|v| schema::kind(v) == *t || *t == "number" && v.is_number())
+                        .collect();
+                    variants.push(self.render(&subset, name.clone(), false, d)?.0);
+                }
+                variants.join(" | ")
+            }
             "object" => {
                 let n = self.used.unique(name);
                 self.object(&n, g, d)?;
@@ -115,7 +130,21 @@ impl Emitter<'_> {
                     go.push((id, ty, tag))
                 }
                 "typescript" => {
-                    let k = if TS.is_match(key) {
+                    let k = if TS.is_match(key)
+                        && !RESERVED.split_whitespace().any(|word| word == key)
+                        && !matches!(
+                            key,
+                            "default"
+                                | "new"
+                                | "switch"
+                                | "case"
+                                | "var"
+                                | "interface"
+                                | "export"
+                                | "extends"
+                                | "delete"
+                                | "function"
+                        ) {
                         key.into()
                     } else {
                         literal(key)
@@ -173,14 +202,17 @@ impl Emitter<'_> {
                 format!("@dataclass(kw_only=True)\nclass {name}:\n{body}\n\n")
             }
         };
+        ensure!(
+            self.out.len() + code.len() <= 16 << 20,
+            "generated code too large"
+        );
         self.out += &code;
         Ok(())
     }
 }
 
 pub(super) fn json_types(q: &Query) -> Result<Value> {
-    let v: Value =
-        serde_json::from_str(q.s("input")).map_err(|_| anyhow!("expected valid JSON"))?;
+    let v = document::decode(q.s("input"))?;
     let root = if q.s("root").trim().is_empty() {
         "Root"
     } else {
@@ -240,13 +272,13 @@ fn nullable() {
     let v = json_types(&Query(
         json!({"input":r#"[{"id":1,"ok":true,"a":null},{"id":2.5,"a":"x"}]"#}),
     ))
-    .unwrap();
+    .expect("nullable fixture");
     for (k, part) in [
         ("rust", "Option<bool>"),
         ("python", "Optional[str]"),
         ("go", "float64"),
         ("typescript", "a?: string | null"),
     ] {
-        assert!(v[k].as_str().unwrap().contains(part))
+        assert!(v[k].as_str().expect("expected string").contains(part))
     }
 }

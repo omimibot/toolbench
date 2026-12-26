@@ -514,71 +514,85 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn queue_and_shutdown() {
-        let d = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().expect("create test directory");
         let m = Manager::new(d.path().into());
         let submit = || m.enqueue("direct".into(), Task::Remote(Download::default()));
         for i in 0..12 {
             assert_eq!(
-                submit().unwrap()["state"],
+                submit().expect("queue and shutdown fixture")["state"],
                 if i < 2 { "running" } else { "queued" }
             )
         }
         assert_eq!(submit(), Err("queue unavailable"));
-        let id = m.jobs.lock().unwrap()[2].id.clone();
-        m.cancel(&id).unwrap();
+        let id = m.jobs.lock().expect("test lock poisoned")[2].id.clone();
+        m.cancel(&id).expect("queue and shutdown fixture");
         assert!(m.cancel(&id).is_err());
-        submit().unwrap();
+        submit().expect("queue and shutdown fixture");
         m.close().await;
-        assert!(m.jobs.lock().unwrap().iter().all(|j| j.state == "canceled"));
+        assert!(m
+            .jobs
+            .lock()
+            .expect("test lock poisoned")
+            .iter()
+            .all(|j| j.state == "canceled"));
         assert_eq!(submit(), Err("queue unavailable"));
     }
     #[test]
     fn private_publication() {
-        let d = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().expect("create test directory");
         let dir = d.path().join("stage");
-        fs::create_dir(&dir).unwrap();
-        let root = d.path().canonicalize().unwrap();
+        fs::create_dir(&dir).expect("private publication fixture");
+        let root = d
+            .path()
+            .canonicalize()
+            .expect("private publication fixture");
         let publish = || publish(&dir, &root, "id", &CancellationToken::new());
-        fs::write(dir.join("media.mp4"), "data").unwrap();
-        fs::write(dir.join("media.cmd"), "oops").unwrap();
+        fs::write(dir.join("media.mp4"), "data").expect("private publication fixture");
+        fs::write(dir.join("media.cmd"), "oops").expect("private publication fixture");
         assert!(publish().is_err());
-        fs::remove_file(dir.join("media.cmd")).unwrap();
-        fs::write(dir.join("media.en.vtt"), "abc").unwrap();
-        fs::write(d.path().join("id.mp4"), "old").unwrap();
+        fs::remove_file(dir.join("media.cmd")).expect("private publication fixture");
+        fs::write(dir.join("media.en.vtt"), "abc").expect("private publication fixture");
+        fs::write(d.path().join("id.mp4"), "old").expect("private publication fixture");
         assert!(publish().is_err());
         assert!(!d.path().join("id.en.vtt").exists());
-        fs::remove_file(d.path().join("id.mp4")).unwrap();
-        assert_eq!(publish().unwrap().files, ["id.en.vtt", "id.mp4"]);
+        fs::remove_file(d.path().join("id.mp4")).expect("private publication fixture");
+        assert_eq!(
+            publish().expect("private publication fixture").files,
+            ["id.en.vtt", "id.mp4"]
+        );
     }
 
     #[cfg(unix)]
     #[test]
     fn reject_unsafe_output_paths() {
         use std::os::unix::fs::symlink;
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().expect("create test directory");
+        let outside = tempfile::tempdir().expect("create test directory");
         let alias = root.path().join("alias");
-        symlink(outside.path(), &alias).unwrap();
+        symlink(outside.path(), &alias).expect("reject unsafe output paths fixture");
         assert!(prepare(&alias.join("downloads/.staging")).is_err());
         assert!(!outside.path().join("downloads").exists());
-        fs::write(outside.path().join("media.mp4"), "file").unwrap();
+        fs::write(outside.path().join("media.mp4"), "file")
+            .expect("reject unsafe output paths fixture");
         for path in [alias.as_path(), outside.path()] {
             assert!(publish(path, root.path(), "job", &CancellationToken::new()).is_err());
         }
         let stage = root.path().join("stage");
-        fs::create_dir(&stage).unwrap();
-        symlink(outside.path().join("media.mp4"), stage.join("media.mp4")).unwrap();
+        fs::create_dir(&stage).expect("reject unsafe output paths fixture");
+        symlink(outside.path().join("media.mp4"), stage.join("media.mp4"))
+            .expect("reject unsafe output paths fixture");
         assert!(publish(&stage, root.path(), "job", &CancellationToken::new()).is_err());
         assert!(!root.path().join("job.mp4").exists());
     }
     #[test]
     fn rollback_before_commit() {
-        let root = tempfile::tempdir().unwrap();
-        let stage = tempfile::tempdir_in(root.path()).unwrap();
-        let dest = directory(root.path()).unwrap();
-        fs::write(stage.path().join("media.mp4"), "data").unwrap();
+        let root = tempfile::tempdir().expect("create test directory");
+        let stage = tempfile::tempdir_in(root.path()).expect("rollback before commit fixture");
+        let dest = directory(root.path()).expect("rollback before commit fixture");
+        fs::write(stage.path().join("media.mp4"), "data").expect("rollback before commit fixture");
         let cancel = CancellationToken::new();
-        let pending = publish(stage.path(), &dest, "job", &cancel).unwrap();
+        let pending =
+            publish(stage.path(), &dest, "job", &cancel).expect("rollback before commit fixture");
         cancel.cancel();
         drop(pending);
         assert!(!dest.join("job.mp4").exists());

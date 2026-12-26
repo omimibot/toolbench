@@ -2,7 +2,7 @@ use super::*;
 impl App {
     pub(in crate::server) async fn share(
         &self,
-        req: Request<Incoming>,
+        mut req: Request<Incoming>,
         deadline: Instant,
     ) -> Reply {
         let action = &req.uri().path()["/api/share/".len()..];
@@ -23,10 +23,11 @@ impl App {
         }
         let result = match action {
             "start" => {
-                let Some(cfg) = json::read(req.into_body(), deadline)
-                    .await
-                    .and_then(|v| serde_json::from_value(v).ok())
-                else {
+                let data = match json::read(&mut req, deadline).await {
+                    Ok(v) => v,
+                    Err(r) => return r,
+                };
+                let Ok(cfg) = serde_json::from_value(data) else {
                     return fail(400, json::INVALID);
                 };
                 self.share.start(cfg).await

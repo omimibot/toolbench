@@ -512,7 +512,7 @@ fn generation_and_inspection() -> Result<()> {
             let v = certgen(&Query(
                 json!({"common_name":"localhost","key_type":key,"mode":mode,"sans":"localhost, ::1, 127.0.0.1","org":"Dev"}),
             ))?;
-            let text = v["output"].as_str().unwrap();
+            let text = v["output"].as_str().expect("expected string");
             let d = decode(&text.repeat(2))?;
             let b = &d["blocks"][0];
             assert_eq!(b["sha256"], v["sha256"]);
@@ -544,9 +544,9 @@ fn keys_and_mac() -> Result<()> {
         let v = keygen(&Query(json!({"algorithm":alg})))?;
         let (k, b) = v["authorized_keys"]
             .as_str()
-            .unwrap()
+            .expect("expected string")
             .split_once(' ')
-            .unwrap();
+            .expect("keys and mac fixture");
         assert_eq!(k, prefix);
         assert_eq!(fingerprint(&unbase64(b)?), v["fingerprint"]);
         assert_eq!(

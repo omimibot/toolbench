@@ -3,7 +3,7 @@ use crate::tools::{self, Route};
 impl App {
     pub(in crate::server) async fn power(
         &self,
-        req: Request<Incoming>,
+        mut req: Request<Incoming>,
         deadline: Instant,
         route: Route,
     ) -> Reply {
@@ -34,10 +34,10 @@ impl App {
         let bytes = if route.limit == 0 {
             zeroize::Zeroizing::new(b"{}".to_vec())
         } else {
-            let Some(bytes) = json::bytes(req.into_body(), deadline, route.limit).await else {
-                return fail(400, json::INVALID);
-            };
-            bytes
+            match json::bytes(&mut req, deadline, route.limit).await {
+                Ok(v) => v,
+                Err(r) => return r,
+            }
         };
         // Keep network futures tied to the HTTP request so a disconnect
         // cancels the dial or probe and releases admission immediately.

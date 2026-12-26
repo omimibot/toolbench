@@ -14,7 +14,7 @@ const BAD: &str = "invalid or oversized Studio request";
 impl App {
     pub(in crate::server) async fn studio(
         &self,
-        req: Request<Incoming>,
+        mut req: Request<Incoming>,
         deadline: Instant,
     ) -> Reply {
         let path = req.uri().path()[5..].to_owned();
@@ -50,8 +50,9 @@ impl App {
             Some(p)
         };
         let invalid = if limit == 6 { json::INVALID } else { BAD };
-        let Some(b) = json::bytes(req.into_body(), deadline, limit << 20).await else {
-            return fail(400, invalid);
+        let b = match json::bytes(&mut req, deadline, limit << 20).await {
+            Ok(v) => v,
+            Err(r) => return r,
         };
         spawn_blocking(move || {
             let _permit = permit;

@@ -307,8 +307,8 @@ mod tests {
     fn private_and_mixed() {
         for h in "localhost LOCALHOST. api.localhost 0.0.0.0 0.3.2.1 127.0.0.1 10.0.0.1 172.17.0.1 192.168.0.1 100.64.0.1 169.254.169.254 192.0.2.1 198.18.1.1 198.51.100.1 203.0.113.1 224.0.0.1 240.1.1.1 [::] [::1] [fe80::1] [ff02::1] [fc00::1] [::ffff:127.0.0.1] [::ffff:8.8.8.8%25eth0] [::ffff:100.127.0.1] [2001:db8::1] [2001:4860::1%25eth0] 0177.0.0.1 127.1 0x7f000001 2130706433 8.8.8.8. user@example.org example.org:8080 example.org:".split_whitespace(){assert!(parse(&format!("http://{h}")).is_err(),"{h}")}
         assert!(pin([
-            "8.8.8.8:80".parse().unwrap(),
-            "[::ffff:10.1.2.3]:80".parse().unwrap()
+            "8.8.8.8:80".parse().expect("parse test input"),
+            "[::ffff:10.1.2.3]:80".parse().expect("parse test input")
         ]
         .into_iter())
         .is_err());
@@ -319,8 +319,10 @@ mod tests {
     }
     #[test]
     fn redirect_rechecks_each_authority() {
-        let first = redirect("https://example.org/start", "../next").unwrap();
-        let second = redirect(&first, "//example.com/end").unwrap();
+        let first = redirect("https://example.org/start", "../next")
+            .expect("redirect rechecks each authority fixture");
+        let second = redirect(&first, "//example.com/end")
+            .expect("redirect rechecks each authority fixture");
         assert_eq!(second, "https://example.com/end");
         for hop in [&first, &second] {
             for host in [
@@ -362,28 +364,37 @@ mod tests {
     #[tokio::test]
     async fn single_hop() {
         use tokio::io::AsyncReadExt;
-        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let host = format!("localhost:{}", server.local_addr().unwrap().port());
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("async test operation");
+        let host = format!(
+            "localhost:{}",
+            server.local_addr().expect("single hop fixture").port()
+        );
         let url = format!("http://{host}/");
         assert!(round_trip(&url, Request::default(), false).await.is_err());
         let task = tokio::spawn(async move {
-            let (mut s, _) = server.accept().await.unwrap();
+            let (mut s, _) = server.accept().await.expect("async test operation");
             let mut b = [0; 1024];
-            let n = s.read(&mut b).await.unwrap();
+            let n = s.read(&mut b).await.expect("async test operation");
             assert!(String::from_utf8_lossy(&b[..n]).contains(&host));
             s.write_all(
                 b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/\r\nContent-Length: 0\r\n\r\n",
             )
             .await
-            .unwrap()
+            .expect("async test operation")
         });
-        let res = round_trip(&url, Request::default(), true).await.unwrap();
+        let res = round_trip(&url, Request::default(), true)
+            .await
+            .expect("async test operation");
         assert_eq!(res.status(), 302);
         assert!(redirect(
             "https://example.com/",
-            res.headers()["location"].to_str().unwrap()
+            res.headers()["location"]
+                .to_str()
+                .expect("single hop fixture")
         )
         .is_err());
-        task.await.unwrap();
+        task.await.expect("async test operation");
     }
 }

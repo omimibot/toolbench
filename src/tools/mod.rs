@@ -400,13 +400,15 @@ fn route_contract() {
     assert_eq!(
         ROUTES
             .iter()
-            .filter(|r| route(&format!("/api/{}", r.0)).unwrap().general)
+            .filter(|r| route(&format!("/api/{}", r.0))
+                .expect("route contract fixture")
+                .general)
             .count(),
         24
     );
     let inventory = include_str!("../../tests/fixtures/api-f586a18.csv");
     for (name, _, _) in ROUTES {
-        let route = route(&format!("/api/{name}")).unwrap();
+        let route = route(&format!("/api/{name}")).expect("route contract fixture");
         let method = if route.limit == 0 { "GET" } else { "POST" };
         let size = if route.limit == 0 {
             String::new()
@@ -419,26 +421,30 @@ fn route_contract() {
         assert!(route.decode(b"{}").is_some());
         assert!(route.decode(br#"{"unexpected":null}"#).is_none(), "{name}");
     }
-    assert!(Pattern::new("[^a-c]*.go", false).unwrap().matches("x.go"));
-    assert!(!Pattern::new("a*b", false).unwrap().matches("a/b"));
+    assert!(Pattern::new("[^a-c]*.go", false)
+        .expect("route contract fixture")
+        .matches("x.go"));
+    assert!(!Pattern::new("a*b", false)
+        .expect("route contract fixture")
+        .matches("a/b"));
 }
 #[test]
 fn large_base64_page() {
     let bytes = vec![123; 40001];
     let encoded = BASE64.encode(&bytes);
     assert_eq!(
-        base64_page(&encoded, 12000, 16384, 65536).unwrap(),
+        base64_page(&encoded, 12000, 16384, 65536).expect("large base64 page fixture"),
         (vec![123; 16384], 40001)
     );
     assert!(base64_page(&encoded, 0, 1, 40000).is_err());
 }
 #[test]
 fn strict_duplicate_fields() {
-    let r = route("/api/probe").unwrap();
+    let r = route("/api/probe").expect("strict duplicate fields fixture");
     assert!(r.decode(br#"{"Samples":false,"samples":1}"#).is_none());
     assert_eq!(
         r.decode(br#"{"Samples":2,"samples":null}"#)
-            .unwrap()
+            .expect("strict duplicate fields fixture")
             .n("samples"),
         2
     );

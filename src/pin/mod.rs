@@ -221,9 +221,10 @@ pub fn dib(m: &image::RgbaImage) -> Vec<u8> {
 }
 #[test]
 fn lifecycle() {
-    let m = image::RgbaImage::from_raw(1, 2, vec![1, 2, 3, 255, 0, 0, 0, 0]).unwrap();
+    let m = image::RgbaImage::from_raw(1, 2, vec![1, 2, 3, 255, 0, 0, 0, 0])
+        .expect("lifecycle fixture");
     assert_eq!(dib(&m), [3, 2, 1, 0, 255, 255, 255, 0]);
-    let dir = stage(&m).unwrap();
+    let dir = stage(&m).expect("lifecycle fixture");
     let p = dir.path().join("image.png");
     assert!(p.exists());
     assert!(window(&p, 19, "").is_err());

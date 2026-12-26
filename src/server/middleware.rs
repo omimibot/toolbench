@@ -49,3 +49,31 @@ pub fn reject<B>(req: &Request<B>, host: &str, token: &str) -> Option<Reply> {
     }
     None
 }
+
+// Older loopback clients omit Content-Type and expect the original 400 response.
+pub(super) fn json_media_type(headers: &hyper::HeaderMap) -> Result<bool, &'static str> {
+    let mut values = headers.get_all("content-type").iter();
+    let Some(value) = values.next() else {
+        return Ok(false);
+    };
+    let valid = value.to_str().is_ok_and(|v| {
+        let mut parts = v.split(';').map(str::trim);
+        parts
+            .next()
+            .is_some_and(|s| s.eq_ignore_ascii_case("application/json"))
+            && parts.all(|s| {
+                s.split_once('=').is_some_and(|(key, val)| {
+                    key.trim().eq_ignore_ascii_case("charset")
+                        && matches!(
+                            val.trim().to_ascii_lowercase().as_str(),
+                            "utf-8" | "\"utf-8\""
+                        )
+                })
+            })
+    });
+    if valid && values.next().is_none() {
+        Ok(true)
+    } else {
+        Err("expected application/json with UTF-8 encoding")
+    }
+}

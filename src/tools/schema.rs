@@ -1,7 +1,7 @@
 use super::*;
 use document::child;
 use std::collections::BTreeSet;
-fn kind(v: &Value) -> &'static str {
+pub(super) fn kind(v: &Value) -> &'static str {
     match v {
         Value::Bool(_) => "boolean",
         Value::Null => "null",
@@ -179,11 +179,15 @@ fn schema_patterns() {
         pattern("*abc").unwrap_err().to_string(),
         "error parsing regexp: missing argument to repetition operator: `*`"
     );
-    assert!(!pattern(r"^\w+\d$").unwrap().is_match("é1"));
+    assert!(!pattern(r"^\w+\d$")
+        .expect("schema patterns fixture")
+        .is_match("é1"));
     for bad in ["[", "a{1001}", "a**", "(?=x)", "a{1,1002}"] {
         assert!(pattern(bad).is_err())
     }
-    assert!(pattern(r"^\{1001\}$").unwrap().is_match("{1001}"));
+    assert!(pattern(r"^\{1001\}$")
+        .expect("schema patterns fixture")
+        .is_match("{1001}"));
 }
 
 struct Validator {
@@ -245,7 +249,7 @@ impl Validator {
                     self.prepare(v, d + 1)?;
                     true
                 }
-                "minimum" | "maximum" => v.is_number(),
+                "minimum" | "maximum" => v.as_f64().is_some(),
                 "minItems" | "maxItems" | "minLength" | "maxLength" => {
                     v.as_f64().is_some_and(|x| x >= 0. && x.fract() == 0.)
                 }
@@ -374,7 +378,14 @@ impl Validator {
 
 fn equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Number(x), Value::Number(y)) => {
+            // Floating point rounding must not alias distinct integer IDs.
+            if (x.is_i64() || x.is_u64()) && (y.is_i64() || y.is_u64()) {
+                x == y
+            } else {
+                x == y || x.as_f64().zip(y.as_f64()).is_some_and(|(a, b)| a == b)
+            }
+        }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(a, b)| equal(a, b))
         }
@@ -419,10 +430,10 @@ pub(super) fn json_schema(q: &Query) -> Result<Value> {
 #[test]
 fn constraints() {
     let sample = json!([{"a":1,"b":true,"c":null},{"a":2.2,"b":"test"}]);
-    let schema = infer(&[&sample], 0).unwrap();
+    let schema = infer(&[&sample], 0).expect("constraints fixture");
     let q = Query(json!({"input":"[{\"a\":false}]","mode":"validate","schema":schema.to_string()}));
     assert_eq!(
-        json_schema(&q).unwrap()["errors"],
+        json_schema(&q).expect("constraints fixture")["errors"],
         json!(["$[0].a: expected number, got boolean", "$[0].b: required"])
     );
 }

@@ -379,7 +379,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn cancellation_terminates_descendants() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create test directory");
         let script = "(sleep 0.5; echo leaked > marker) & echo ready > started; wait";
         let args = ["-c", script];
         let cancel = CancellationToken::new();
@@ -412,7 +412,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn timeout_reaps_child() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create test directory");
         let result = run(
             Path::new("/bin/sh"),
             &["-c", "echo $$ > pid; exec sleep 30"],
@@ -424,22 +424,23 @@ mod tests {
         )
         .await;
         assert_eq!(result, Err("companion timed out"));
-        let pid = fs::read_to_string(dir.path().join("pid")).unwrap();
+        let pid = fs::read_to_string(dir.path().join("pid")).expect("timeout reaps child fixture");
         assert!(!Path::new("/proc").join(pid.trim()).exists());
     }
     #[tokio::test]
     async fn partial_output_removed_on_failure_or_cancel() {
         use std::os::unix::fs::PermissionsExt;
         for cancel in [false, true] {
-            let d = tempfile::tempdir().unwrap();
+            let d = tempfile::tempdir().expect("create test directory");
             let script = d.path().join("ffmpeg");
             let end = if cancel { "exec sleep 30" } else { "exit 1" };
             fs::write(
                 &script,
                 format!("#!/bin/sh\necho partial > media.wav\n{end}\n"),
             )
-            .unwrap();
-            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            .expect("partial output removed on failure or cancel fixture");
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o700))
+                .expect("partial output removed on failure or cancel fixture");
             let output = d.path().join("out");
             let mgr = Manager::new(output.clone());
             assert!(mgr
@@ -454,28 +455,30 @@ mod tests {
                 ))
                 .is_ok());
             let input = d.path().join("input.wav");
-            fs::write(&input, "test").unwrap();
+            fs::write(&input, "test").expect("partial output removed on failure or cancel fixture");
             let job = mgr
                 .transcode(
-                    serde_json::from_value(json!({"input":input,"preset":"audio-wav"})).unwrap(),
+                    serde_json::from_value(json!({"input":input,"preset":"audio-wav"}))
+                        .expect("partial output removed on failure or cancel fixture"),
                 )
                 .await
-                .unwrap();
-            let id = job["id"].as_str().unwrap();
+                .expect("async test operation");
+            let id = job["id"].as_str().expect("expected string");
             let stage = output.join(".staging").join(id);
             timeout(Duration::from_secs(5), async {
                 if cancel {
                     while !stage.join("media.wav").exists() {
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
-                    mgr.cancel(id).unwrap();
+                    mgr.cancel(id)
+                        .expect("partial output removed on failure or cancel fixture");
                 }
                 while mgr.jobs()[0].active() {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
             })
             .await
-            .unwrap();
+            .expect("async test operation");
             mgr.close().await;
             assert_eq!(
                 mgr.jobs()[0].state,

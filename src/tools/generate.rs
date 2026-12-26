@@ -192,15 +192,24 @@ fn generator_formats() {
         ("uuidv4", "[a-f0-9-]{14}4...-[89ab][a-f0-9-]{16}"),
         ("uuidv7", "[a-f0-9-]{14}7...-[89ab][a-f0-9-]{16}"),
     ] {
-        let re = Regex::new(&format!("^{pattern}$")).unwrap();
-        let v = secrets(&Query(json!({"mode":mode,"count":100}))).unwrap();
-        assert!(v["entropy_bits"].as_f64().unwrap() >= 60.);
+        let re = Regex::new(&format!("^{pattern}$")).expect("generator formats fixture");
+        let v =
+            secrets(&Query(json!({"mode":mode,"count":100}))).expect("generator formats fixture");
+        assert!(v["entropy_bits"].as_f64().expect("expected number") >= 60.);
         assert!(v["values"]
             .as_array()
-            .unwrap()
+            .expect("expected array")
             .iter()
-            .all(|s| re.is_match(s.as_str().unwrap())));
+            .all(|s| re.is_match(s.as_str().expect("expected string"))));
     }
-    let v = mock(&Query(json!({"mode":"dataset","format":"csv","count":3}))).unwrap();
-    assert_eq!(v["output"].as_str().unwrap().lines().count(), 4);
+    let v = mock(&Query(json!({"mode":"dataset","format":"csv","count":3})))
+        .expect("generator formats fixture");
+    assert_eq!(
+        v["output"]
+            .as_str()
+            .expect("expected string")
+            .lines()
+            .count(),
+        4
+    );
 }

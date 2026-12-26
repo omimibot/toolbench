@@ -124,6 +124,12 @@ pub(super) fn jwt(q: &Query) -> Result<Value> {
 // Keep original keys, duplicate members, number spelling and string escapes.
 pub(super) fn json(q: &Query) -> Result<Value> {
     let s = q.s("input").trim_matches([' ', '\n', '\t', '\r']);
+    if !crate::convert::data::json_depth_ok(s) {
+        if q.s("mode") == "validate" {
+            return Ok(json!({"valid":false}));
+        }
+        bail!("JSON nesting exceeds 64 levels")
+    }
     let valid = serde_json::from_str::<&serde_json::value::RawValue>(s);
     if q.s("mode") == "validate" {
         return Ok(json!({"valid":valid.is_ok()}));
@@ -135,6 +141,7 @@ pub(super) fn json(q: &Query) -> Result<Value> {
     let (mut string, mut slash) = (false, false);
     let mut prev = ' ';
     for c in s.chars() {
+        ensure!(out.len() <= 16 << 20, "formatted JSON exceeds 16 MiB");
         if string {
             out.push(c);
             if !slash && c == '"' {
@@ -161,7 +168,6 @@ pub(super) fn json(q: &Query) -> Result<Value> {
         }
         if matches!(c, '[' | '{') {
             depth += 1;
-            ensure!(depth <= 10000, "exceeded max depth")
         }
         string = c == '"';
         prev = c;
@@ -222,10 +228,11 @@ fn jwt_mac() {
         let token = jwt(&Query(
             json!({"mode":"sign","secret":"key","input":"{}","algorithm":alg}),
         ))
-        .unwrap();
+        .expect("jwt mac fixture");
         for (key, status) in [("key", "verified"), ("bad", "invalid"), ("", "unverified")] {
             assert_eq!(
-                jwt(&Query(json!({"secret":key,"input":token["token"]}))).unwrap()["signature"],
+                jwt(&Query(json!({"secret":key,"input":token["token"]}))).expect("jwt mac fixture")
+                    ["signature"],
                 status
             )
         }

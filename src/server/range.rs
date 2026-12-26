@@ -121,7 +121,7 @@ fn ranges() {
         ("bytes=-4", 206, 6, 4),
         ("bytes=10-", 416, 0, 0),
     ] {
-        h.insert("range", s.parse().unwrap());
+        h.insert("range", s.parse().expect("parse test input"));
         let r = select(&h, 10, t, "\"abc\"", false);
         assert_eq!((r.status, r.offset, r.length), (status, start, len))
     }
@@ -131,10 +131,15 @@ fn ranges() {
 fn pre_epoch_file_still_supports_ranges() {
     let modified = SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(1);
     let mut headers = HeaderMap::new();
-    headers.insert("range", "bytes=1-2".parse().unwrap());
+    headers.insert("range", "bytes=1-2".parse().expect("parse test input"));
     let r = select(&headers, 4, modified, "\"abc\"", false);
     assert_eq!((r.status, r.offset, r.length), (206, 1, 2));
     assert!(!r.headers.contains_key("last-modified"));
-    headers.insert("if-range", "Thu, 01 Jan 1970 00:00:00 GMT".parse().unwrap());
+    headers.insert(
+        "if-range",
+        "Thu, 01 Jan 1970 00:00:00 GMT"
+            .parse()
+            .expect("parse test input"),
+    );
     assert_eq!(select(&headers, 4, modified, "\"abc\"", false).status, 200);
 }

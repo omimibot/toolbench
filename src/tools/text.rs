@@ -15,10 +15,13 @@ fn inline(s: &str) -> String {
             let (label, link) = v[1..v.len() - 1]
                 .split_once("](")
                 .expect("link pattern includes the delimiter");
-            if link.split_once("://").is_some_and(|(s, h)| {
-                (s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
-                    && !h.starts_with('/')
-            }) && url::Url::parse(link).is_ok_and(|u| u.has_host())
+            if !link.contains(['\\', '"', '\'', '<', '>'])
+                && !link.chars().any(char::is_control)
+                && link.split_once("://").is_some_and(|(s, h)| {
+                    (s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
+                        && !h.starts_with('/')
+                })
+                && url::Url::parse(link).is_ok_and(|u| u.has_host())
             {
                 out += &format!(
                     "<a href=\"{}\" rel=\"noopener noreferrer\">{}</a>",
@@ -127,7 +130,11 @@ pub(super) fn markdown(q: &Query) -> Result<Value> {
     if !active.is_empty() {
         out += &format!("</{active}>")
     }
-    Ok(json!({"html":out}))
+    // Preserve escaped HTML as visible text without emitting literal event
+    // assignments, even when the input was inside a code fence.
+    static HANDLER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(\bon[a-z]+\s*)=").expect("event attribute pattern"));
+    Ok(json!({"html":HANDLER.replace_all(&out, "${1}&#61;")}))
 }
 
 pub(super) fn text(q: &Query) -> Result<Value> {
@@ -191,8 +198,11 @@ pub(super) fn text(q: &Query) -> Result<Value> {
                 "title" => " ",
                 _ => "",
             };
-            let words = s
-                .split(|c: char| !c.is_alphanumeric())
+            static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| {
+                Regex::new(r"[^\p{Alphabetic}\p{N}\p{M}]+").expect("Unicode word separators")
+            });
+            let words = SEPARATORS
+                .split(&s)
                 .filter(|s| !s.is_empty())
                 .enumerate()
                 .map(|(i, w)| {
@@ -223,8 +233,8 @@ pub(super) fn text(q: &Query) -> Result<Value> {
 
 #[test]
 fn markdown_safety() {
-    let v=markdown(&Query(json!({"input":"# A\n<script> [x](javascript:alert) [ok](https://example.org)\n|a|b|\n|---|---|\n|1|2|"}))).unwrap();
-    let s = v["html"].as_str().unwrap();
+    let v=markdown(&Query(json!({"input":"# A\n<script> [x](javascript:alert) [ok](https://example.org)\n|a|b|\n|---|---|\n|1|2|"}))).expect("markdown safety fixture");
+    let s = v["html"].as_str().expect("expected string");
     assert!(
         !s.contains("<script")
             && !s.contains("javascript:")
@@ -232,7 +242,8 @@ fn markdown_safety() {
             && s.contains("noopener")
     );
     assert_eq!(
-        text(&Query(json!({"mode":"camel","input":"HTTPServer"}))).unwrap()["output"],
+        text(&Query(json!({"mode":"camel","input":"HTTPServer"})))
+            .expect("markdown safety fixture")["output"],
         "httpServer"
     );
 }

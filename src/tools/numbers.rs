@@ -175,10 +175,12 @@ pub(super) fn math(q: &Query) -> Result<Value> {
         "expr" => {
             let mut p = Expression(q.s("input"));
             ensure!(p.0.len() <= 4096, "expression exceeds 4096 bytes");
-            let v = p
-                .parse(0, 0)
-                .filter(|_| p.peek().is_none())
-                .ok_or_else(|| anyhow!("invalid expression, domain or nesting"))?;
+            let v = p.parse(0, 0)?;
+            ensure!(
+                p.peek().is_none(),
+                "unexpected input at byte {}",
+                q.s("input").len() - p.0.len()
+            );
             json!({"result":v})
         }
         "percent" => {
@@ -225,10 +227,8 @@ impl Expression<'_> {
         }
     }
     // Powers associate right, binding more tightly than unary signs.
-    fn parse(&mut self, min: u8, d: u8) -> Option<f64> {
-        if d >= 64 {
-            return None;
-        }
+    fn parse(&mut self, min: u8, d: u8) -> Result<f64> {
+        ensure!(d < 64, "expression nesting exceeds 64 levels");
         let mut v = self.atom(d + 1)?;
         while v.is_finite() {
             let op = self.peek().unwrap_or_default();
@@ -236,13 +236,17 @@ impl Expression<'_> {
                 b'+' | b'-' => 1,
                 b'*' | b'/' | b'%' => 2,
                 b'^' => 4,
-                _ => return Some(v),
+                _ => return Ok(v),
             };
             if prec < min {
-                return Some(v);
+                return Ok(v);
             }
             self.0 = &self.0[1..];
             let b = self.parse(prec + u8::from(op != b'^'), d + 1)?;
+            ensure!(
+                !matches!(op, b'/' | b'%') || b != 0.,
+                "division or remainder by zero"
+            );
             v = match op {
                 b'+' => v + b,
                 b'-' => v - b,
@@ -252,31 +256,30 @@ impl Expression<'_> {
                 _ => v.powf(b),
             };
         }
-        None
+        bail!("calculation overflow or invalid function domain")
     }
-    fn atom(&mut self, d: u8) -> Option<f64> {
+    fn atom(&mut self, d: u8) -> Result<f64> {
         if self.take(b'-') {
-            return Some(-self.parse(3, d)?);
+            return Ok(-self.parse(3, d)?);
         }
         if self.take(b'+') {
             return self.parse(3, d);
         }
         if self.take(b'(') {
             let v = self.parse(0, d)?;
-            return self.take(b')').then_some(v);
+            ensure!(self.take(b')'), "expected closing parenthesis");
+            return Ok(v);
         }
-        if self.peek()?.is_ascii_lowercase() {
+        if self.peek().is_some_and(|c| c.is_ascii_lowercase()) {
             let i = self.0.bytes().take_while(u8::is_ascii_alphanumeric).count();
             let name = &self.0[..i];
             self.0 = &self.0[i..];
             match name {
-                "pi" => return Some(PI),
-                "e" => return Some(E),
+                "pi" => return Ok(PI),
+                "e" => return Ok(E),
                 _ => (),
             }
-            if !self.take(b'(') {
-                return None;
-            }
+            ensure!(self.take(b'('), "expected function call or constant");
             let mut v = self.parse(0, d)?;
             v = match name {
                 "sqrt" => v.sqrt(),
@@ -296,9 +299,10 @@ impl Expression<'_> {
                     }
                     v
                 }
-                _ => return None,
+                _ => bail!("unknown function {name}"),
             };
-            return self.take(b')').then_some(v);
+            ensure!(self.take(b')'), "expected closing parenthesis");
+            return Ok(v);
         }
         let mut i = self
             .0
@@ -312,7 +316,9 @@ impl Expression<'_> {
             }
             i += self.0[i..].bytes().take_while(u8::is_ascii_digit).count()
         }
-        let v = self.0[..i].parse().ok();
+        let v = self.0[..i]
+            .parse()
+            .map_err(|_| anyhow!("expected a valid number"));
         self.0 = &self.0[i..];
         v
     }
@@ -520,20 +526,21 @@ pub(super) fn calc(q: &Query) -> Result<Value> {
 }
 
 #[test]
-fn expressions() {
+fn expressions() -> Result<()> {
     for (s, v) in [
         ("-2^2 + 2^3^2", 508.),
         ("2^-3", 0.125),
         ("max(1,abs(-2),min(4,3))", 3.),
         ("ln(e)+log10(100)+sqrt(9)", 6.),
     ] {
-        assert_eq!(Expression(s).parse(0, 0), Some(v))
+        assert_eq!(Expression(s).parse(0, 0)?, v)
     }
     for s in ["1/0", "sqrt(-1)", "(2", "1%0", &"-".repeat(70)] {
-        assert!(Expression(s).parse(0, 0).is_none())
+        assert!(Expression(s).parse(0, 0).is_err())
     }
-    assert_eq!(integer("-1").unwrap(), u64::MAX);
-    assert_eq!(catalog().as_object().unwrap().len(), 10);
+    assert_eq!(integer("-1").expect("expressions fixture"), u64::MAX);
+    assert_eq!(catalog().as_object().expect("expected object").len(), 10);
+    Ok(())
 }
 
 #[test]
@@ -553,11 +560,14 @@ fn unit_categories() {
         let v = units(&Query(
             json!({"category":category,"from":from,"to":to,"value":x}),
         ))
-        .unwrap();
-        assert!((v["result"].as_f64().unwrap() - result).abs() < 1e-8);
+        .expect("unit categories fixture");
+        assert!((v["result"].as_f64().expect("expected number") - result).abs() < 1e-8);
         assert_eq!(
-            v["values"].as_object().unwrap().len(),
-            catalog()[category].as_array().unwrap().len()
+            v["values"].as_object().expect("expected object").len(),
+            catalog()[category]
+                .as_array()
+                .expect("expected array")
+                .len()
         );
     }
 }
@@ -573,18 +583,20 @@ fn calculators() {
         let v = calc(&Query(
             json!({"mode":"bitwise","op":op,"input":"0b110","other":"0o2"}),
         ))
-        .unwrap();
+        .expect("calculators fixture");
         assert_eq!(v["unsigned"], want);
     }
     for (s, flag) in [("NaN", "nan"), ("-Inf", "inf"), ("1e-40", "subnormal")] {
-        let v = calc(&Query(json!({"mode":"float","input":s}))).unwrap();
+        let v = calc(&Query(json!({"mode":"float","input":s}))).expect("calculators fixture");
         assert_eq!(v["float32"][flag], true);
     }
     let loan = math(&Query(
         json!({"mode":"loan","principal":10000,"annual_rate":5,"months":36}),
     ))
-    .unwrap();
-    assert!((loan["monthly_payment"].as_f64().unwrap() - 299.708971).abs() < 0.0001);
-    let zero = math(&Query(json!({"mode":"percent"}))).unwrap();
+    .expect("calculators fixture");
+    assert!(
+        (loan["monthly_payment"].as_f64().expect("expected number") - 299.708971).abs() < 0.0001
+    );
+    let zero = math(&Query(json!({"mode":"percent"}))).expect("calculators fixture");
     assert!(zero["ratio_percent"].is_null() && zero["change_percent"].is_null());
 }

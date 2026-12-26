@@ -14,7 +14,7 @@ fn reply(result: Result<Value, &'static str>) -> Reply {
 impl App {
     pub(super) async fn handle_vault_or_links(
         &self,
-        req: Request<Incoming>,
+        mut req: Request<Incoming>,
         deadline: Instant,
     ) -> Reply {
         let (get, post) = (
@@ -54,7 +54,7 @@ impl App {
         if is_vault && req.uri().query().is_some_and(|q| !q.is_empty()) {
             return fail(400, "query parameters are not supported");
         }
-        let (parts, body) = req.into_parts();
+
         let limit = if !is_vault {
             64 << 10
         } else if path == "backup/import" {
@@ -63,15 +63,16 @@ impl App {
             128 << 10
         };
         let data = if post {
-            let Some(v) = json::limited(body, deadline, limit).await else {
-                return fail(400, json::INVALID);
+            let v = match json::limited(&mut req, deadline, limit).await {
+                Ok(v) => v,
+                Err(r) => return r,
             };
             v
         } else {
             serde_json::json!({})
         };
         if is_vault {
-            Box::pin(self.vault_route(path, get, data, &parts.headers)).await
+            Box::pin(self.vault_route(path, get, data, req.headers())).await
         } else {
             reply(Box::pin(self.link_route(&path, data)).await)
         }

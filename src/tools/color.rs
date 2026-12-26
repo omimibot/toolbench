@@ -81,7 +81,7 @@ pub(super) fn color(q: &Query) -> Result<Value> {
         };
         (
             (h * 60. + 360.) % 360.,
-            d / (1. - (2. * l - 1.).abs()),
+            d / if l <= 0.5 { v + a } else { (1. - v) + (1. - a) },
             d / v,
         )
     } else {
@@ -115,6 +115,6 @@ fn contrast() {
         ("#00000080", "#7F7F7F"),
         ("hsl(240,100%,50%)", "#0000FF"),
     ] {
-        assert_eq!(hex(parse(s, [255.; 3]).unwrap()), w)
+        assert_eq!(hex(parse(s, [255.; 3]).expect("contrast fixture")), w)
     }
 }

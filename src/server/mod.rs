@@ -37,7 +37,7 @@ fn internal() -> Reply {
     fail(500, "internal server error")
 }
 impl App {
-    async fn handle(&self, req: Request<Incoming>, deadline: Instant) -> Reply {
+    async fn handle(&self, mut req: Request<Incoming>, deadline: Instant) -> Reply {
         if let Some(r) = middleware::reject(&req, &self.host, &self.token) {
             return r;
         }
@@ -109,8 +109,9 @@ impl App {
         } else {
             None
         };
-        let Some(body) = json::read(req.into_body(), deadline).await else {
-            return fail(400, json::INVALID);
+        let body = match json::read(&mut req, deadline).await {
+            Ok(v) => v,
+            Err(r) => return r,
         };
         spawn_blocking(move || {
             let _permit = permit;

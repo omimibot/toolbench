@@ -202,23 +202,25 @@ mod tests {
     use super::*;
     #[test]
     fn only_stale_regular_files_in_temp_root() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().expect("create test directory");
         let dir = temp.path();
         let old = dir.join("old");
         let nested = dir.join("nested");
-        fs::create_dir(&nested).unwrap();
+        fs::create_dir(&nested).expect("only stale regular files in temp root fixture");
         for path in [&old, &nested.join("other")] {
-            fs::write(path, b"abc").unwrap();
+            fs::write(path, b"abc").expect("only stale regular files in temp root fixture");
             fs::File::options()
                 .write(true)
                 .open(path)
-                .unwrap()
+                .expect("only stale regular files in temp root fixture")
                 .set_modified(SystemTime::UNIX_EPOCH)
-                .unwrap();
+                .expect("only stale regular files in temp root fixture");
         }
-        fs::write(dir.join("fresh"), b"keep").unwrap();
+        fs::write(dir.join("fresh"), b"keep")
+            .expect("only stale regular files in temp root fixture");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&old, dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(&old, dir.join("link"))
+            .expect("only stale regular files in temp root fixture");
         assert_eq!(clean_temp(dir, 5, true), (1, 3, String::new()));
         assert!(old.exists());
         assert_eq!(clean_temp(dir, 5, false), (1, 3, String::new()));

@@ -384,15 +384,18 @@ fn snippets() {
     let v = curl(&Query(
         json!({"input":"curl -Lk -XPUT -u u:p --data-urlencode 'q=a b' https://example.org"}),
     ))
-    .unwrap();
-    for s in v.as_object().unwrap().values() {
-        let s = s.as_str().unwrap();
+    .expect("snippets fixture");
+    for s in v.as_object().expect("expected object").values() {
+        let s = s.as_str().expect("expected string");
         assert!(s.contains("Basic dTpw") && s.contains("q=a%20b"))
     }
     assert!(curl(&Query(json!({"input":"curl -d @secret https://x"}))).is_err());
     let v = docker_compose(&Query(
         json!({"input":"docker run --rm -v cache:/data alpine echo '$MSG'"}),
     ))
-    .unwrap();
-    assert!(v["output"].as_str().unwrap().contains("$$MSG"))
+    .expect("snippets fixture");
+    assert!(v["output"]
+        .as_str()
+        .expect("expected string")
+        .contains("$$MSG"))
 }

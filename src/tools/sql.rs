@@ -22,7 +22,7 @@ fn token(s: &str, dialect: &str, dollar: &Regex) -> Result<(usize, Kind)> {
     let bad = "unterminated SQL literal or comment";
     let prefix = b.get(1) == Some(&b'\'') && b"eEnNxXbB".contains(&c);
     if s.starts_with("--") || c == b'#' && dialect == "mysql" {
-        return Ok((s.find('\n').unwrap_or(s.len()), Kind::Line));
+        return Ok((s.find(['\r', '\n']).unwrap_or(s.len()), Kind::Line));
     }
     if s.starts_with("/*") {
         let mut depth = 1;
@@ -105,6 +105,9 @@ pub(super) fn sql(q: &Query) -> Result<Value> {
     let mut line = false;
     let mut depth = 0;
     let mut sub = HashSet::new();
+    let mut ctes = HashSet::new();
+    let mut cases = 0usize;
+    let mut next_cte = false;
     loop {
         s = s.trim_start_matches([' ', '\t', '\r', '\n']);
         if s.is_empty() {
@@ -115,7 +118,7 @@ pub(super) fn sql(q: &Query) -> Result<Value> {
         s = rest;
         let comment = matches!(kind, Kind::Comment | Kind::Line);
         let key = if kind == Kind::Word {
-            v.to_uppercase()
+            v.to_ascii_uppercase()
         } else {
             v.to_owned()
         };
@@ -136,6 +139,19 @@ pub(super) fn sql(q: &Query) -> Result<Value> {
         if prev == "(" && matches!(key.as_str(), "SELECT" | "WITH") {
             sub.insert(depth);
         }
+        if key == "WITH" {
+            ctes.insert(depth);
+        }
+        if matches!(
+            key.as_str(),
+            "SELECT" | "INSERT" | "DELETE" | "UPDATE" | ";" | ")"
+        ) {
+            ctes.remove(&(depth + usize::from(v == ")")));
+        }
+        let branch = cases > 0 && matches!(key.as_str(), "WHEN" | "ELSE" | "END");
+        if key == "END" {
+            cases = cases.saturating_sub(1);
+        }
         let join = key == "JOIN"
             && matches!(
                 prev.as_str(),
@@ -147,7 +163,12 @@ pub(super) fn sql(q: &Query) -> Result<Value> {
                 (prev.as_str(), key.as_str()),
                 ("DELETE", "FROM") | ("DO", "UPDATE")
             );
-        let newline = line || !min && (close || prev == ";" || comment || split);
+        let newline =
+            line || !min && (close || prev == ";" || comment || split || branch || next_cte);
+        next_cte = v == "," && prev == ")" && ctes.contains(&depth);
+        if key == "CASE" {
+            cases += 1;
+        }
         let tight = min && (compact(v) || compact(&prev)) && !comment && !prev.starts_with("/*");
         let func = v == "(" && matches!(prev.as_str(), "COUNT" | "SUM" | "MAX" | "MIN" | "AVG");
         if !out.is_empty() {
@@ -155,7 +176,7 @@ pub(super) fn sql(q: &Query) -> Result<Value> {
                 out.push('\n');
                 if !min {
                     let extra = usize::from(matches!(key.as_str(), "AND" | "OR" | "ON"));
-                    out += &"  ".repeat((depth + extra).min(32))
+                    out += &"  ".repeat((depth + extra + cases).min(32))
                 }
             } else if !tight
                 && !func
@@ -165,6 +186,10 @@ pub(super) fn sql(q: &Query) -> Result<Value> {
                 out.push(' ')
             }
         }
+        ensure!(
+            out.len() + v.len() <= 8 << 20,
+            "formatted SQL exceeds 8 MiB"
+        );
         out += v;
         if v == "(" {
             depth += 1
@@ -182,8 +207,8 @@ fn literals() {
         ("mysql", "select `from` # from\nfrom x"),
         ("sqlite", "select [from] /* Keep */ from t"),
     ] {
-        let v = sql(&Query(json!({"input":s,"dialect":d}))).unwrap();
-        let out = v["output"].as_str().unwrap();
+        let v = sql(&Query(json!({"input":s,"dialect":d}))).expect("literals fixture");
+        let out = v["output"].as_str().expect("expected string");
         assert!(out.contains("\nFROM ") && out.contains("from"))
     }
     assert!(sql(&Query(json!({"input":"select 'oops"}))).is_err())

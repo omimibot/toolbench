@@ -339,7 +339,8 @@ mod tests {
         assert_eq!(m.state().stats.auto_runs, 1);
         m.tick(t + Duration::from_secs(120));
         assert_eq!(m.state().stats.auto_runs, 2);
-        m.update(json!({"enabled":false})).unwrap();
+        m.update(json!({"enabled":false}))
+            .expect("threshold and cooldown fixture");
         m.tick(t + Duration::from_secs(300));
         assert_eq!(m.state().stats.auto_runs, 2)
     }
@@ -380,9 +381,9 @@ mod tests {
         }
         let st = m.status();
         assert_eq!(st["stats"]["total_runs"], 0);
-        assert_eq!(st["history"].as_array().unwrap().len(), 50);
+        assert_eq!(st["history"].as_array().expect("expected array").len(), 50);
         assert_eq!(st["history"][49]["id"], 16);
-        assert_eq!(st["samples"].as_array().unwrap().len(), 60);
+        assert_eq!(st["samples"].as_array().expect("expected array").len(), 60);
     }
     #[test]
     fn go_fixture_and_atomic_replace() {
@@ -390,23 +391,33 @@ mod tests {
         let p = Policy::load(Some(go));
         assert_eq!(p.threshold_percent, 82.5);
         assert_eq!(p.mode, "both");
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create test directory");
         let file = dir.path().join("private/memory-policy.json");
         let m = Manager::new(p, Some(file.clone()));
-        m.update(json!({})).unwrap();
-        assert_eq!(fs::read(&file).unwrap(), fs::read(go).unwrap());
+        m.update(json!({})).expect("policy round trip");
+        assert_eq!(
+            fs::read(&file).expect("policy round trip"),
+            fs::read(go).expect("policy round trip")
+        );
         m.update(json!({"exclude_processes":[" foo ","FOO","","bar"]}))
-            .unwrap();
+            .expect("policy round trip");
         assert_eq!(Policy::load(Some(&file)).exclude_processes, ["foo", "bar"]);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                file.metadata()
+                    .expect("policy round trip")
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
             assert_eq!(
                 file.parent()
-                    .unwrap()
+                    .expect("policy round trip")
                     .metadata()
-                    .unwrap()
+                    .expect("policy round trip")
                     .permissions()
                     .mode()
                     & 0o777,
@@ -447,7 +458,7 @@ mod tests {
             assert!(m.update(patch).is_err());
         }
         assert_eq!(m.state().policy.threshold_percent, 80.);
-        let d = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().expect("create test directory");
         let m = Manager::new(Policy::default(), Some(d.path().to_owned()));
         assert!(m.update(json!({"enabled":true})).is_err());
         assert!(!m.state().policy.enabled)
@@ -464,17 +475,18 @@ mod tests {
                 }
             })
             .await
-            .unwrap();
+            .expect("async test operation");
             assert!(m.state().stats.running);
             if expected == 1 {
-                m.update(json!({"enabled":false})).unwrap()
+                m.update(json!({"enabled":false}))
+                    .expect("monitor wakes and stops fixture")
             }
         }
-        stop.send(true).unwrap();
+        stop.send(true).expect("monitor wakes and stops fixture");
         tokio::time::timeout(Duration::from_secs(2), handle)
             .await
-            .unwrap()
-            .unwrap();
+            .expect("async test operation")
+            .expect("monitor wakes and stops fixture");
         assert!(!m.state().stats.running)
     }
 }

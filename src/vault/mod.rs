@@ -365,7 +365,7 @@ pub fn redact(a: &Account) -> Value {
 mod tests {
     use super::*;
     fn fast(path: PathBuf) -> Manager {
-        let mut m = Manager::new(path).unwrap();
+        let mut m = Manager::new(path).expect("fast fixture");
         m.rounds = 10;
         m
     }
@@ -373,7 +373,7 @@ mod tests {
     fn sessions_and_backoff() {
         let mut v = fast(PathBuf::new());
         assert_eq!(v.state(), "uninitialized");
-        v.init("pw").unwrap();
+        v.init("pw").expect("sessions and backoff fixture");
         assert_eq!(v.state(), "locked");
         assert_eq!(v.unlock("bad"), Err(BAD));
         assert_eq!(v.unlock("pw"), Err(BUSY));
@@ -381,19 +381,19 @@ mod tests {
         assert_eq!(v.unlock("bad"), Err(BAD));
         assert_eq!(v.delay, 2);
         v.retry = Instant::now();
-        let t = v.unlock("pw").unwrap();
+        let t = v.unlock("pw").expect("sessions and backoff fixture");
         assert_eq!(v.delay, 0);
         assert_eq!(v.codes("wrong"), Err(SESSION));
         let idle = Instant::now() + Duration::from_secs(1);
-        v.session.as_mut().unwrap().idle = idle;
-        v.codes(&t).unwrap();
-        assert_eq!(v.session.as_ref().unwrap().idle, idle);
-        v.check(&t).unwrap();
-        assert!(v.session.as_ref().unwrap().idle > idle);
-        v.session.as_mut().unwrap().end = Instant::now();
+        v.session.as_mut().expect("expected test value").idle = idle;
+        v.codes(&t).expect("sessions and backoff fixture");
+        assert_eq!(v.session.as_ref().expect("expected test value").idle, idle);
+        v.check(&t).expect("sessions and backoff fixture");
+        assert!(v.session.as_ref().expect("expected test value").idle > idle);
+        v.session.as_mut().expect("expected test value").end = Instant::now();
         assert_eq!(v.state(), "locked");
-        let t = v.unlock("pw").unwrap();
-        v.session.as_mut().unwrap().idle = Instant::now();
+        let t = v.unlock("pw").expect("sessions and backoff fixture");
+        v.session.as_mut().expect("expected test value").idle = Instant::now();
         assert_eq!(v.codes(&t), Err(SESSION));
         v.close();
         assert_eq!(v.unlock("pw"), Err(BUSY));
@@ -418,39 +418,56 @@ mod tests {
     }
     #[test]
     fn durable_hotp_and_restore() {
-        let d = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().expect("create test directory");
         let p = d.path().join("vault.json");
         let mut v = fast(p.clone());
-        v.init("pw").unwrap();
-        let t = v.unlock("pw").unwrap();
+        v.init("pw").expect("durable hotp and restore fixture");
+        let t = v.unlock("pw").expect("durable hotp and restore fixture");
         v.add(
             &t,
             crate::auth2fa::preview(
                 "otpauth://hotp/test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0",
             )
-            .unwrap(),
+            .expect("durable hotp and restore fixture"),
         )
-        .unwrap();
-        let codes = v.codes(&t).unwrap();
+        .expect("durable hotp and restore fixture");
+        let codes = v.codes(&t).expect("durable hotp and restore fixture");
         assert!(!codes.to_string().contains("secret"));
-        let id = codes["accounts"][0]["id"].as_str().unwrap();
+        let id = codes["accounts"][0]["id"]
+            .as_str()
+            .expect("expected string");
         let mut other = fast(p.clone());
-        let session = other.unlock("pw").unwrap();
+        let session = other
+            .unlock("pw")
+            .expect("durable hotp and restore fixture");
         assert_eq!(v.next(&t, id), Ok("755224".into()));
         assert!(other.next(&session, id).is_err());
         assert_eq!(
-            other.codes(&session).unwrap()["accounts"][0]["counter"],
+            other
+                .codes(&session)
+                .expect("durable hotp and restore fixture")["accounts"][0]["counter"],
             "0"
         );
         let mut reopened = fast(p);
-        let t = reopened.unlock("pw").unwrap();
+        let t = reopened
+            .unlock("pw")
+            .expect("durable hotp and restore fixture");
         assert_eq!(reopened.next(&t, id), Ok("287082".into()));
-        reopened.change(&t, "pw", "new").unwrap();
-        let backup = reopened.export(&t).unwrap().clone();
+        reopened
+            .change(&t, "pw", "new")
+            .expect("durable hotp and restore fixture");
+        let backup = reopened
+            .export(&t)
+            .expect("durable hotp and restore fixture")
+            .clone();
         let mut restored = fast(PathBuf::new());
-        restored.restore("", "new", backup).unwrap();
+        restored
+            .restore("", "new", backup)
+            .expect("durable hotp and restore fixture");
         assert_eq!(restored.state(), "locked");
-        let t = restored.unlock("new").unwrap();
+        let t = restored
+            .unlock("new")
+            .expect("durable hotp and restore fixture");
         assert_eq!(restored.next(&t, id), Ok("359152".into()));
     }
 }

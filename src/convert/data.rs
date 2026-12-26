@@ -2,6 +2,36 @@ use super::{csv, err, Result};
 use serde_json::{json, Map, Value as V};
 use std::collections::HashSet;
 const LARGE: &str = "document is too deeply nested or too large to format";
+// Bound nesting before deserialization, including RawValue and duplicate keys.
+// Syntax checking remains the parser's responsibility.
+pub(crate) fn json_depth_ok(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    let mut depth = 0usize;
+    while let Some(b) = bytes.next() {
+        match b {
+            b'"' => {
+                while let Some(c) = bytes.next() {
+                    match c {
+                        b'\\' => {
+                            bytes.next();
+                        }
+                        b'"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > 64 {
+                    return false;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    true
+}
 fn budget(v: &V, d: usize, n: &mut usize) -> Result<()> {
     if d > 64 {
         return Err(LARGE.into());
@@ -39,6 +69,7 @@ pub fn convert(from: &str, to: &str, s: &str) -> Result<String> {
     }
     let s = s.strip_prefix('\u{feff}').unwrap_or(s);
     let v = match from {
+        "json" if !json_depth_ok(s) => return Err(LARGE.into()),
         "json" => serde_json::from_str(s).map_err(|e| format!("invalid JSON: {e}"))?,
         "csv" | "markdown" => rows(s, from)?,
         "env" | "toml" => assign(s, from)?,
@@ -231,7 +262,10 @@ fn assign(s: &str, f: &str) -> Result<V> {
         };
         if f == "toml" && l.starts_with('[') && l.ends_with(']') {
             let path = &l[1..l.len() - 1];
-            if !seen.insert(path) || path.matches('.').count() > 64 {
+            if path.matches('.').count() >= 64 {
+                return Err(LARGE.into());
+            }
+            if !seen.insert(path) {
                 return Err(bad());
             }
             m = &mut root;
@@ -266,6 +300,9 @@ fn assign(s: &str, f: &str) -> Result<V> {
                 a.into()
             }
         } else {
+            if !json_depth_ok(a) {
+                return Err(LARGE.into());
+            }
             let x = serde_json::from_str(a).map_err(|_| bad())?;
             if !toml(&x) || a.contains("\\/") {
                 return Err(bad());
@@ -312,6 +349,9 @@ fn pair(s: &str) -> Option<(&str, &str)> {
     (key(k) && (v.is_empty() || v.starts_with(' '))).then(|| (k, v.trim()))
 }
 fn yaml_scalar(s: &str) -> Result<V> {
+    if s.starts_with(['[', '{']) && !json_depth_ok(s) {
+        return Err(LARGE.into());
+    }
     if let Ok(v) = serde_json::from_str(s) {
         return Ok(v);
     }
@@ -362,7 +402,7 @@ fn yaml(s: &str) -> Result<V> {
 }
 fn block(lines: &[(usize, &str)], i: &mut usize, d: usize) -> Result<V> {
     if d > 64 {
-        return Err(BAD.into());
+        return Err(LARGE.into());
     }
     let (n, t) = lines[*i];
     let array = list(t);

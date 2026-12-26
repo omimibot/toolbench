@@ -166,7 +166,7 @@ fn field(s: &str, lo: usize, hi: usize, names: &str) -> Option<Vec<bool>> {
         } else {
             (num(base)?, if part.contains('/') { hi } else { num(base)? })
         };
-        if step == 0 || a < lo || a > b || b > hi {
+        if step == 0 || step > hi || a < lo || a > b || b > hi {
             return None;
         }
         for n in (a..=b).step_by(step) {
@@ -180,6 +180,29 @@ pub(super) fn cron(q: &Query) -> Result<Value> {
     schedule(q.s("input"), Timestamp::now())
 }
 
+fn describe(label: &str, field: &str) -> String {
+    if field == "*" {
+        return format!("every {label}");
+    }
+    if let Some(step) = field.strip_prefix("*/").filter(|s| !s.contains(',')) {
+        return if step == "1" {
+            format!("every {label}")
+        } else {
+            let plural = if label == "day of month" {
+                "days of the month".into()
+            } else {
+                format!("{label}s")
+            };
+            format!("every {step} {plural}")
+        };
+    }
+    let values = field
+        .replace('-', " through ")
+        .replace('/', " step ")
+        .replace(',', ", ");
+    format!("{label} {values}")
+}
+
 fn schedule(expr: &str, now: Timestamp) -> Result<Value> {
     let expr = match expr.trim() {
         "@hourly" => "0 * * * *",
@@ -188,10 +211,16 @@ fn schedule(expr: &str, now: Timestamp) -> Result<Value> {
         "@monthly" => "0 0 1 * *",
         s => s,
     };
-    let bad = "expected five cron fields or @hourly, @daily, @weekly, @monthly";
+    let bad = "expected five cron fields or six with leading seconds or @hourly, @daily, @weekly, @monthly";
     ensure!(expr.len() <= 512, bad);
     let p: Vec<_> = expr.split_whitespace().collect();
-    ensure!(p.len() == 5, bad);
+    let (seconds, p) = match p.as_slice() {
+        [seconds, fields @ ..] if fields.len() == 5 => (Some(*seconds), fields),
+        fields if fields.len() == 5 => (None, fields),
+        _ => bail!(bad),
+    };
+    let sec = field(seconds.unwrap_or("0"), 0, 59, "")
+        .ok_or_else(|| anyhow!("invalid cron seconds (range 0–59)"))?;
     let mut f = vec![];
     let mut desc = vec![];
     for (i, (label, lo, hi, names)) in [
@@ -210,34 +239,43 @@ fn schedule(expr: &str, now: Timestamp) -> Result<Value> {
     .enumerate()
     {
         f.push(
-            field(p[i], lo, hi, names)
-                .ok_or_else(|| anyhow!("invalid cron field {:?} (range {lo}–{hi})", p[i]))?,
+            field(p[i], lo, hi, names).ok_or_else(|| {
+                anyhow!("invalid cron {label} field {:?} (range {lo}–{hi})", p[i])
+            })?,
         );
-        let s = p[i]
-            .replace("*/", "every ")
-            .replace('-', " through ")
-            .replace('/', " step ")
-            .replace(',', ", ");
-        desc.push(if s == "*" {
-            format!("every {label}")
-        } else if s.starts_with("every ") && !s.contains(',') {
-            format!("{s} {label}s")
-        } else {
-            format!("{label} {s}")
-        });
+        desc.push(describe(label, p[i]));
     }
     let or = !p[2].starts_with('*') && !p[4].starts_with('*');
     if or {
         desc[4] += " (or day of month)"
     }
-    let summary = if let (Ok(m), Ok(h)) = (p[0].parse::<u8>(), p[1].parse::<u8>()) {
-        format!("At {h:02}:{m:02} UTC · {}", desc[2..].join(" · "))
+    // February has at most 29 days, even across a leap-century boundary.
+    // A restricted weekday may independently match under cron's OR rule.
+    let max_days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    ensure!(
+        or || max_days
+            .iter()
+            .enumerate()
+            .any(|(i, &max)| f[3][i + 1] && f[2][1..=max].contains(&true)),
+        "no matching calendar date for day of month and month"
+    );
+    let summary = if let (Ok(m), Ok(h), Ok(s)) = (
+        p[0].parse::<u8>(),
+        p[1].parse::<u8>(),
+        seconds.unwrap_or("0").parse::<u8>(),
+    ) {
+        let suffix = seconds.map_or_else(String::new, |_| format!(":{s:02}"));
+        format!("At {h:02}:{m:02}{suffix} UTC · {}", desc[2..].join(" · "))
     } else if expr == "0 * * * *" {
         "At the start of every hour (UTC)".into()
     } else {
+        if let Some(s) = seconds {
+            desc.insert(0, describe("second", s));
+        }
         format!("UTC · {}", desc.join(" · "))
     };
-    let mut day = now.to_zoned(TimeZone::UTC).date();
+    let utc = now.to_zoned(TimeZone::UTC);
+    let mut day = utc.date();
     let last = day.year() + 50;
     let mut runs = vec![];
     let local = TimeZone::system();
@@ -248,16 +286,20 @@ fn schedule(expr: &str, now: Timestamp) -> Result<Value> {
         if f[3][day.month() as usize] && (d && w || or && (d || w)) {
             for h in (0..24).filter(|&i| f[1][i]) {
                 for m in (0..60).filter(|&i| f[0][i]) {
-                    let t = day
-                        .at(h as i8, m as i8, 0, 0)
-                        .to_zoned(TimeZone::UTC)?
-                        .timestamp();
-                    if t > now {
-                        runs.push(
-                            json!({"utc":t.to_string(),"local":rfc(&t.to_zoned(local.clone()))}),
-                        );
-                        if runs.len() == 10 {
-                            return Ok(json!({"runs":runs,"summary":summary}));
+                    if day == utc.date() && (h, m) < (utc.hour() as usize, utc.minute() as usize) {
+                        continue;
+                    }
+                    for second in (0..60).filter(|&i| sec[i]) {
+                        let t = day
+                            .at(h as i8, m as i8, second as i8, 0)
+                            .to_zoned(TimeZone::UTC)?
+                            .timestamp();
+                        if t > now {
+                            let local_time = rfc(&t.to_zoned(local.clone()));
+                            runs.push(json!({"utc":t.to_string(),"local":local_time}));
+                            if runs.len() == 10 {
+                                return Ok(json!({"runs":runs,"summary":summary}));
+                            }
                         }
                     }
                 }
@@ -270,16 +312,36 @@ fn schedule(expr: &str, now: Timestamp) -> Result<Value> {
 
 #[test]
 fn calendar_rules() {
-    let now = "2024-01-01T00:00:00Z".parse().unwrap();
+    let now = "2024-01-01T00:00:00Z".parse().expect("parse test input");
     assert_eq!(
-        schedule("0 0 29 2 *", now).unwrap()["runs"][0]["utc"],
+        schedule("0 0 29 2 *", now).expect("calendar rules fixture")["runs"][0]["utc"],
         "2024-02-29T00:00:00Z"
     );
     assert!(schedule("0 0 31 2 *", now).is_err());
     let z = timezones(&Query(
         json!({"input":"2024-03-08T14:00:00Z","other":"2024-03-11T14:30:00Z"}),
     ))
-    .unwrap();
+    .expect("calendar rules fixture");
     assert_eq!(z["diff"]["business_days"], 1);
     assert_eq!(z["zones"][6]["offset"], "-05:00");
+}
+
+#[test]
+fn seconds_and_leap_century() -> Result<()> {
+    let now = "2096-02-29T00:00:00Z".parse()?;
+    let leap = schedule("0 0 29 feb *", now)?;
+    assert_eq!(leap["runs"][0]["utc"], "2104-02-29T00:00:00Z");
+    let next = schedule("5,20-50/10 0 0 * * *", now)?;
+    assert_eq!(next["runs"][0]["utc"], "2096-02-29T00:00:05Z");
+    assert_eq!(next["runs"][2]["utc"], "2096-02-29T00:00:30Z");
+    let spring = schedule("0 7 * * *", "2024-03-09T07:00:00Z".parse()?)?;
+    let t: Timestamp = spring["runs"][0]["utc"]
+        .as_str()
+        .expect("UTC run")
+        .parse()?;
+    assert_eq!(
+        rfc(&t.in_tz("America/New_York")?),
+        "2024-03-10T03:00:00-04:00"
+    );
+    Ok(())
 }

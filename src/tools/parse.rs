@@ -445,7 +445,10 @@ mod tests {
             let s = format!("{i:03o}");
             let d = chmod(&Query(json!({})), &s)?;
             assert_eq!(
-                mode(&format!("-{}", d["symbolic"].as_str().unwrap())),
+                mode(&format!(
+                    "-{}",
+                    d["symbolic"].as_str().expect("expected string")
+                )),
                 Some(i)
             );
             assert_eq!(chmod(&Query(json!({"bits":d["bits"]})), "")?["octal"], s);

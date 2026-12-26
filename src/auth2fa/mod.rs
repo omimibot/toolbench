@@ -406,8 +406,8 @@ mod tests {
     use super::*;
     #[test]
     fn rfc4226_and_6238() {
-        let mut a =
-            parse("otpauth://hotp/test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0").unwrap();
+        let mut a = parse("otpauth://hotp/test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0")
+            .expect("rfc4226 and 6238 fixture");
         for (i, w) in "755224 287082 359152 969429 338314 254676 287922 162583 399871 520489"
             .split_whitespace()
             .enumerate()
@@ -457,15 +457,15 @@ mod tests {
             "steam://player?shared_secret=MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
             "otpauth://totp/Steam:user?encoder=steam&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
         ] {
-            let a = parse(s).unwrap();
-            assert_eq!(parse(&a.uri()).unwrap().uri(), a.uri());
+            let a = parse(s).expect("steam fixture");
+            assert_eq!(parse(&a.uri()).expect("steam fixture").uri(), a.uri());
             for (t, w) in [(0, "GG5F5"), (59, "PV9M4"), (1234567890, "VHHQY")] {
                 assert_eq!(a.code(t), w)
             }
         }
         assert!(
             parse("otpauth://totp/Steam:test?secret=MZXW6")
-                .unwrap()
+                .expect("steam fixture")
                 .suggest_steam
         )
     }
@@ -474,7 +474,7 @@ mod tests {
         let prefix = "otpauth-migration://offline?data=";
         let valid = "ChAKBDEyMzQSBkdvb2dsZTAC";
         assert_eq!(
-            preview(&format!("{prefix}{valid}")).unwrap()[0].name,
+            preview(&format!("{prefix}{valid}")).expect("migration limits fixture")[0].name,
             "Google"
         );
         for b in [
@@ -483,7 +483,10 @@ mod tests {
             vec![10, 129, 32],
             vec![10, 1, 0],
             vec![10, 2, 48, 2],
-            BASE64.decode(valid.as_bytes()).unwrap().repeat(101),
+            BASE64
+                .decode(valid.as_bytes())
+                .expect("migration limits fixture")
+                .repeat(101),
             vec![1; 65537],
         ] {
             assert!(preview(&format!("{prefix}{}", BASE64URL_NOPAD.encode(&b))).is_err())

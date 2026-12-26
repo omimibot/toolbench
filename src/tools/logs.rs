@@ -199,7 +199,10 @@ fn gzip_and_indicators() -> Result<()> {
         ),
         true,
     )?;
-    assert_eq!(v["indicators"].as_object().unwrap().len(), 5);
+    assert_eq!(
+        v["indicators"].as_object().expect("expected object").len(),
+        5
+    );
     assert_eq!(v["flags"][0], "flag{hidden}");
     assert_eq!(
         logs(
@@ -207,7 +210,7 @@ fn gzip_and_indicators() -> Result<()> {
             true
         )?["flags"]
             .as_array()
-            .unwrap()
+            .expect("expected array")
             .len(),
         200
     );

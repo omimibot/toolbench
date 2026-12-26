@@ -296,11 +296,11 @@ mod tests {
                 if zip {
                     flate2::read::DeflateDecoder::new(&compressed[..])
                         .read_to_end(&mut decoded)
-                        .unwrap()
+                        .expect("block boundaries fixture")
                 } else {
                     flate2::read::ZlibDecoder::new(&compressed[..])
                         .read_to_end(&mut decoded)
-                        .unwrap()
+                        .expect("block boundaries fixture")
                 };
                 assert_eq!(decoded, data);
             }

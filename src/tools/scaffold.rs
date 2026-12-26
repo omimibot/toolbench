@@ -218,7 +218,8 @@ pub(super) fn template(q: &Query) -> Result<Value> {
     let s = q.s("data");
     let mut data = json!({});
     if s.trim_start().starts_with('{') {
-        data = serde_json::from_str(s).map_err(|_| anyhow!("invalid JSON object"))?
+        data = document::decode(s)?;
+        ensure!(data.is_object(), "expected JSON object")
     } else {
         for (i, pair) in assignments(s) {
             let (k, mut v) = pair.ok_or_else(|| anyhow!("invalid assignment on line {i}"))?;
@@ -272,9 +273,9 @@ fn safe_scaffolds() {
     let v = env_diff(&Query(
         json!({"input":"export TOKEN=hidden\nX=1\nX=2","other":"TOKEN=secret value"}),
     ))
-    .unwrap();
-    assert_eq!(v["warnings"].as_array().unwrap().len(), 2);
+    .expect("safe scaffolds fixture");
+    assert_eq!(v["warnings"].as_array().expect("expected array").len(), 2);
     assert!(!v.to_string().contains("hidden"));
-    let v=template(&Query(json!({"template":"{{ user.id }} ${X} {{a}} {{a}}","data":r#"{"user":{"id":9007199254740993},"X":"{{a}}"}"#}))).unwrap();
+    let v=template(&Query(json!({"template":"{{ user.id }} ${X} {{a}} {{a}}","data":r#"{"user":{"id":9007199254740993},"X":"{{a}}"}"#}))).expect("safe scaffolds fixture");
     assert_eq!(v["output"], "9007199254740993 {{a}} {{a}} {{a}}")
 }

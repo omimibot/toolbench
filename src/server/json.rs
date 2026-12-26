@@ -1,5 +1,13 @@
+use super::{
+    middleware,
+    response::{fail, Reply},
+};
+use hyper::{
+    body::{Body, Incoming},
+    Request,
+};
+
 use http_body_util::BodyExt;
-use hyper::body::Incoming;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 use std::fmt;
@@ -28,30 +36,69 @@ pub fn decode(bytes: &[u8]) -> Option<Value> {
     d.end().ok()?;
     Some(v)
 }
-pub async fn read(body: Incoming, deadline: Instant) -> Option<Value> {
-    limited(body, deadline, LIMIT).await
+pub async fn read(req: &mut Request<Incoming>, deadline: Instant) -> Result<Value, Reply> {
+    limited(req, deadline, LIMIT).await
 }
-pub async fn limited(body: Incoming, deadline: Instant, limit: usize) -> Option<Value> {
-    decode(&bytes(body, deadline, limit).await?)
-}
-pub async fn bytes(
-    mut body: Incoming,
+pub async fn limited(
+    req: &mut Request<Incoming>,
     deadline: Instant,
     limit: usize,
-) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+) -> Result<Value, Reply> {
+    decode(&bytes(req, deadline, limit).await?).ok_or_else(|| fail(400, INVALID))
+}
+// Give clients already writing a body a chance to receive the error instead
+// of a TCP reset. Never buffer rejected data or wait for an Expect handshake.
+async fn discard(body: &mut Incoming, deadline: Instant) {
+    let until = deadline.min(Instant::now() + std::time::Duration::from_millis(250));
+    let _ = timeout_at(until, async {
+        let mut remaining = 8 << 20;
+        while let Some(Ok(frame)) = body.frame().await {
+            if let Ok(data) = frame.into_data() {
+                if data.len() >= remaining {
+                    break;
+                }
+                remaining -= data.len();
+            }
+        }
+    })
+    .await;
+}
+
+pub async fn bytes(
+    req: &mut Request<Incoming>,
+    deadline: Instant,
+    limit: usize,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, Reply> {
+    let typed = middleware::json_media_type(req.headers()).map_err(|msg| fail(415, msg))?;
+    let too_large = || {
+        if typed {
+            fail(413, &format!("JSON request exceeds {limit} bytes"))
+        } else {
+            fail(400, INVALID)
+        }
+    };
+    let expect = req.headers().contains_key("expect");
+    let body = req.body_mut();
+    if body.size_hint().lower() > limit as u64 {
+        if !expect {
+            discard(body, deadline).await;
+        }
+        return Err(too_large());
+    }
     timeout_at(deadline, async {
         let mut buf = zeroize::Zeroizing::new(Vec::new());
         while let Some(frame) = body.frame().await {
-            if let Ok(data) = frame.ok()?.into_data() {
+            if let Ok(data) = frame.map_err(|_| fail(400, INVALID))?.into_data() {
                 if data.len() > limit - buf.len() {
-                    return None;
+                    discard(body, deadline).await;
+                    return Err(too_large());
                 }
                 buf.extend_from_slice(&data)
             }
         }
-        Some(buf)
+        std::str::from_utf8(&buf).map_err(|_| fail(400, "JSON request must be valid UTF-8"))?;
+        Ok(buf)
     })
     .await
-    .ok()
-    .flatten()
+    .map_err(|_| fail(408, "request body timed out"))?
 }

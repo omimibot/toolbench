@@ -2,30 +2,13 @@ use super::*;
 use std::collections::BTreeSet;
 const LIMIT: &str = "JSON exceeds depth, work or result limit";
 fn parse(s: &str) -> Result<Value> {
-    fn check(v: &Value, d: u8) -> Result<()> {
-        ensure!(d <= 64, LIMIT);
-        match v {
-            Value::Array(a) => {
-                for x in a {
-                    check(x, d + 1)?
-                }
-            }
-            Value::Object(o) => {
-                for x in o.values() {
-                    check(x, d + 1)?
-                }
-            }
-            _ => (),
-        }
-        Ok(())
-    }
+    ensure!(crate::convert::data::json_depth_ok(s), LIMIT);
     let mut stream = serde_json::Deserializer::from_str(s).into_iter::<Value>();
     let v = stream
         .next()
         .ok_or_else(|| anyhow!("EOF"))?
         .map_err(|e| syntax(s, e, true))?;
     ensure!(stream.next().is_none(), "expected one JSON value");
-    check(&v, 1)?;
     Ok(v)
 }
 
@@ -82,8 +65,42 @@ impl Results {
                 return Ok(());
             }
             (Some(Value::Array(x)), Some(Value::Array(y))) => {
-                for i in 0..x.len().max(y.len()) {
-                    self.diff(&format!("{p}[{i}]"), x.get(i), y.get(i))?
+                // Align unchanged elements around insertions and deletions.
+                // Bound lookahead to keep large, unrelated arrays linear.
+                let suffix = x
+                    .iter()
+                    .rev()
+                    .zip(y.iter().rev())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let (x, y) = (&x[..x.len() - suffix], &y[..y.len() - suffix]);
+                let (mut i, mut j) = (0, 0);
+                while i < x.len() || j < y.len() {
+                    let (old, new) = (x.get(i), y.get(j));
+                    if old == new {
+                        i += 1;
+                        j += 1;
+                        continue;
+                    }
+                    let skip = |a: &[Value], b: Option<&Value>| {
+                        a.iter()
+                            .take(32)
+                            .position(|v| Some(v) == b)
+                            .unwrap_or(usize::MAX)
+                    };
+                    let remove = skip(&x[i..], new);
+                    let add = skip(&y[j..], old);
+                    if new.is_none() || remove < add {
+                        self.diff(&format!("{p}[{i}]"), old, None)?;
+                        i += 1;
+                    } else if old.is_none() || add < remove {
+                        self.diff(&format!("{p}[{j}]"), None, new)?;
+                        j += 1;
+                    } else {
+                        self.diff(&format!("{p}[{j}]"), old, new)?;
+                        i += 1;
+                        j += 1;
+                    }
                 }
                 return Ok(());
             }
@@ -197,7 +214,7 @@ fn selectors() {
         json!({"path":"$['a.b'][-1].x","input":r#"{"a.b":[{"x":1},{"x":9007199254740993}]}"#}),
     );
     assert_eq!(
-        json_query(&q).unwrap()["matches"][0]["formatted"],
+        json_query(&q).expect("selectors fixture")["matches"][0]["formatted"],
         "9007199254740993"
     );
     assert!(parse(&format!("{}{}", "[".repeat(65), "]".repeat(65))).is_err())
@@ -255,5 +272,6 @@ pub(super) fn syntax(s: &str, e: serde_json::Error, stream: bool) -> anyhow::Err
 }
 
 pub(super) fn decode(s: &str) -> Result<Value> {
+    ensure!(crate::convert::data::json_depth_ok(s), LIMIT);
     serde_json::from_str(s).map_err(|e| syntax(s, e, false))
 }

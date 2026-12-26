@@ -98,7 +98,12 @@ fn roundtrip() {
     for fmt in ["json", "go", "url", "html", "regex", "shell", "base64url"] {
         let s = "a'\\\n&+/.*😀";
         assert_eq!(
-            escape(&escape(s, fmt, false).unwrap(), fmt, true).unwrap(),
+            escape(
+                &escape(s, fmt, false).expect("roundtrip fixture"),
+                fmt,
+                true
+            )
+            .expect("roundtrip fixture"),
             s
         )
     }

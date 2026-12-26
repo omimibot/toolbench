@@ -646,7 +646,10 @@ fn page_and_strings() -> Result<()> {
     ))?;
     assert_eq!(v["matches"], json!([1, 2]));
     assert_eq!(v["differences"], json!([3, 4]));
-    assert!(v["output"].as_str().unwrap().ends_with("aaa.\n"));
+    assert!(v["output"]
+        .as_str()
+        .expect("expected string")
+        .ends_with("aaa.\n"));
     let m = inspect(&Query(
         json!({"data":BASE64.encode(b"\xff\xd8\xffA\0B\0C\0D\0\xff\xd9tail")}),
     ))?;

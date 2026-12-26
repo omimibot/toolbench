@@ -444,7 +444,9 @@ async fn handshake(h: &str, stream: TcpStream) -> Result<Value> {
 }
 #[test]
 fn destinations_and_indent() {
-    let public = "8.8.8.8:443".parse::<SocketAddr>().unwrap();
+    let public = "8.8.8.8:443"
+        .parse::<SocketAddr>()
+        .expect("destinations and indent fixture");
     for ip in [
         "127.0.0.1",
         "10.1.1.1",
@@ -454,11 +456,16 @@ fn destinations_and_indent() {
         "fe80::1",
         "fc00::1",
     ] {
-        assert!(pin([public, SocketAddr::new(ip.parse().unwrap(), 443)].into_iter()).is_err())
+        assert!(pin([
+            public,
+            SocketAddr::new(ip.parse().expect("parse test input"), 443)
+        ]
+        .into_iter())
+        .is_err())
     }
     assert!(pretty(&[vec![b'['; 2000], vec![b']'; 2000]].concat()).is_none());
     assert_eq!(
-        pretty(br#"{"b":[],"a":"x"}"#).unwrap(),
+        pretty(br#"{"b":[],"a":"x"}"#).expect("destinations and indent fixture"),
         b"{\n  \"b\": [],\n  \"a\": \"x\"\n}"
     );
     assert_eq!(quote("it's"), "'it'\\''s'");
@@ -482,11 +489,11 @@ async fn untrusted_chain() -> Result<()> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let server = tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
+        let (stream, _) = listener.accept().await.expect("async test operation");
         tokio_rustls::TlsAcceptor::from(Arc::new(config))
             .accept(stream)
             .await
-            .unwrap()
+            .expect("async test operation")
     });
     let v = handshake("site.example", TcpStream::connect(addr).await?).await?;
     assert_eq!(v["verified"], false);

@@ -1,6 +1,7 @@
 use super::*;
 use quick_xml::{escape::unescape, events::Event, Reader};
 use std::sync::LazyLock;
+const MAX_DEPTH: usize = 256;
 fn valid_name(name: &str) -> bool {
     static NAME: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[\pL_:][\pL\pN\pM_:.-]*$").expect("valid static regex"));
@@ -116,7 +117,7 @@ pub(super) fn xml(q: &Query) -> Result<Value> {
                 if stack.is_empty() && elements > 0 {
                     invalid!("multiple root elements")
                 }
-                ensure!(p.depth < 256, "XML exceeds 256 levels");
+                ensure!(p.depth < MAX_DEPTH, "XML exceeds {MAX_DEPTH} levels");
                 let mut seen = HashSet::new();
                 let mut duplicate = None;
                 let mut n = 0;
@@ -325,7 +326,7 @@ pub(super) fn svg(q: &Query) -> Result<Value> {
         match ev {
             Event::Eof => break,
             Event::Start(t) => {
-                ensure!(stack.len() < 256, bad);
+                ensure!(stack.len() < MAX_DEPTH, "SVG exceeds {MAX_DEPTH} levels");
                 let name = t.name();
                 let name = std::str::from_utf8(name.as_ref())?;
                 ensure!(
@@ -480,8 +481,11 @@ pub(super) fn svg(q: &Query) -> Result<Value> {
 #[test]
 fn preserve_and_clean() {
     let s = "<a xml:space=\"preserve\"> <b/> </a>";
-    assert_eq!(xml(&Query(json!({"input":s}))).unwrap()["output"], s);
+    assert_eq!(
+        xml(&Query(json!({"input":s}))).expect("preserve and clean fixture")["output"],
+        s
+    );
     assert_eq!(round_svg("M1.23.45L8.14-0.03", 1), "M1.2 0.5L8.1 0");
-    let v=svg(&Query(json!({"input":r#"<svg onload="x"><script>x</script><g><defs/></g><rect href="Java&#x9;Script:x"/></svg>"#}))).unwrap();
+    let v=svg(&Query(json!({"input":r#"<svg onload="x"><script>x</script><g><defs/></g><rect href="Java&#x9;Script:x"/></svg>"#}))).expect("preserve and clean fixture");
     assert_eq!(v["output"], "<svg><rect/></svg>");
 }

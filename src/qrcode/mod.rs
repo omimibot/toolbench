@@ -139,7 +139,7 @@ fn go_matrices() {
     ];
     for (i, size) in CAP.into_iter().enumerate() {
         let p = vec![b'a'; size];
-        let c = encode(&p).unwrap();
+        let c = encode(&p).expect("go matrices fixture");
         assert_eq!(c.version, i + 1);
         assert_eq!(
             data_encoding::HEXLOWER.encode(digest(&SHA256, c.svg().as_bytes()).as_ref()),
@@ -158,8 +158,11 @@ fn go_matrices() {
             if i == 9 { Err(FULL) } else { Ok(i + 2) }
         );
     }
-    let c = encode(b"PRIVATE<&>").unwrap();
+    let c = encode(b"PRIVATE<&>").expect("go matrices fixture");
     assert!(!c.svg().contains("PRIVATE"));
     assert!(c.png(0).is_err());
-    assert_eq!(&c.png(4).unwrap()[16..20], &116u32.to_be_bytes());
+    assert_eq!(
+        &c.png(4).expect("go matrices fixture")[16..20],
+        &116u32.to_be_bytes()
+    );
 }

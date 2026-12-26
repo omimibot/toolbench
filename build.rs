@@ -1,18 +1,27 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
-fn main() {
+fn main() -> Result<(), String> {
     // The current-thread Tokio runtime runs on the executable's main stack.
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg=/STACK:8388608");
     }
 
-    let version = Command::new(env::var_os("RUSTC").unwrap())
+    let version = Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .arg("--version")
         .output()
-        .unwrap();
+        .map_err(|e| format!("cannot run rustc --version: {e}"))?;
+    if !version.status.success() {
+        return Err(format!(
+            "rustc --version failed ({}): {}",
+            version.status,
+            String::from_utf8_lossy(&version.stderr)
+        ));
+    }
     println!(
         "cargo:rustc-env=RUST_VERSION={}",
-        String::from_utf8(version.stdout).unwrap().trim()
+        String::from_utf8(version.stdout)
+            .map_err(|e| format!("invalid UTF-8 in rustc version: {e}"))?
+            .trim()
     );
     let mut generated = String::new();
     for (name, dir, files) in [
@@ -55,22 +64,20 @@ fn main() {
             } else {
                 format!("/{file}")
             };
-            let mime = match file.rsplit('.').next().unwrap() {
+            let mime = match file.rsplit_once('.').map_or("", |(_, ext)| ext) {
                 "js" if name == "LAN" => "text/javascript; charset=utf-8",
                 "css" if name == "LAN" => "text/css; charset=utf-8",
                 "js" => "text/javascript",
                 "css" => "text/css",
                 "html" => "text/html; charset=utf-8",
-                _ => unreachable!(),
+                _ => return Err(format!("unsupported asset extension: {path}")),
             };
             generated.push_str(&format!(r#"Asset {{route:{route:?},mime:{mime:?},body:include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/{path}"))}},
 "#));
         }
         generated.push_str("];\n");
     }
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("assets.rs"),
-        generated,
-    )
-    .unwrap();
+    let dir = env::var_os("OUT_DIR").ok_or("Cargo did not supply OUT_DIR")?;
+    let path = PathBuf::from(dir).join("assets.rs");
+    fs::write(&path, generated).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }

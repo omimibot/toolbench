@@ -584,22 +584,28 @@ mod tests {
                 "https://doi.org/10.1000/example",
             ),
         ] {
-            assert_eq!(parse(input, "").unwrap()["canonical"], expected)
+            assert_eq!(
+                parse(input, "").expect("platforms fixture")["canonical"],
+                expected
+            )
         }
         for n in [1, 170001, HIGH - 1, 123456789012345] {
-            assert_eq!(bv_to_av(&av_to_bv(n).unwrap()).unwrap(), n)
+            assert_eq!(
+                bv_to_av(&av_to_bv(n).expect("platforms fixture")).expect("platforms fixture"),
+                n
+            )
         }
         let r = parse(
             "https://youtu.be/dQw4w9WgXcQ?si=1&x=%2f&utm_campaign=z&x=+#frag",
             "cleaned",
         )
-        .unwrap();
+        .expect("platforms fixture");
         assert_eq!(r["cleaned"], "https://youtu.be/dQw4w9WgXcQ?x=%2f&x=+#frag");
         let r = parse(
             "https://youtube.com.evil.org/?si=3&utm_x=a&X-Amz-Signature=x",
             "",
         )
-        .unwrap();
+        .expect("platforms fixture");
         assert_eq!(r["original"], r["cleaned"]);
         assert_eq!(r["platform"], "Web");
     }
