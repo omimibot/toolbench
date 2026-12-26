@@ -5,6 +5,7 @@ import { suite } from "./suite.js";
 import { rename } from "./rename.js";
 import {
   esc,
+  t,
   icon,
   snack,
   fmt,
@@ -213,6 +214,8 @@ function output(el, data) {
       Signature: data.signature,
       Algorithm: data.algorithm ?? data.header.alg ?? "unknown",
       Expiry: data.expiry,
+      nbf: data.time_status?.nbf ?? "unspecified",
+      iat: data.time_status?.iat ?? "unspecified",
     });
   if (data.A !== undefined) {
     const rows = ["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((k) => {
@@ -594,7 +597,7 @@ export function mount(el, ctx) {
       const data = await api(path, q);
       if (signal.aborted) return;
       output(result, data);
-      snack(tool.label + " complete");
+      snack(t(tool.label) + t(" complete"));
       if (tool.id === "ascii") result.querySelector("pre").className = "banner";
     } catch (err) {
       if (signal.aborted) return;

@@ -1,4 +1,4 @@
-import { esc, icon, badge, snack, fmt, table, chips } from "../core.js";
+import { esc, icon, badge, snack, fmt, table, chips, bindLabels, t } from "../core.js";
 const art = `<svg class="art" viewBox="0 0 180 164" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
 <path opacity=".48" d="M0 140l47-24m-33 48 71-36m45 0 50 25M122 53l48-24v-9m-21 78 31-16M28 85l-13-7V58" stroke-dasharray="4 4"/>
 <path d="M12 110l78 40 79-40-79-40z" fill="currentColor" opacity=".14"/>
@@ -9,6 +9,7 @@ export async function mount(el, ctx) {
   const { api, updated, navigate, signal } = ctx;
   const $ = (s) => el.querySelector(s);
   let timer,
+    latest,
     ports = [],
     busy = false;
   signal.addEventListener("abort", () => clearTimeout(timer));
@@ -26,13 +27,12 @@ export async function mount(el, ctx) {
       ]);
       if (signal.aborted) return;
       ports = listeners.ports;
-      paint(s, mem, vault, share);
+      latest = [s, mem, vault, share, new Date()];
+      paint(...latest);
       el.classList.remove("loading-summary");
-      updated.innerHTML =
-        '<i class="dot"></i>Updated ' + new Date().toLocaleTimeString();
     } catch (err) {
       if (!signal.aborted) {
-        updated.textContent = "Refresh failed";
+        updated.textContent = t("Refresh failed");
         snack(err.message);
       }
     } finally {
@@ -41,42 +41,48 @@ export async function mount(el, ctx) {
     }
   }
 
-  function paint(s, { snapshot: snap, policy: pol }, vault, share) {
+  function paint(s, { snapshot: snap, policy: pol }, vault, share, time) {
+    updated.innerHTML =
+      '<i class="dot"></i>' +
+      t("Updated ") +
+      time.toLocaleTimeString(document.documentElement.lang);
     const d = s.disks?.[0];
     const used = d?.total ? Math.round(100 * (1 - d.available / d.total)) : 0;
     $(".host b").title = $(".host b").textContent = s.hostname;
     $(".spec").textContent = [
       s.os === "linux" ? "Linux" : "Windows",
       s.arch,
-      s.cpus + " CPUs",
+      s.cpus + t(" CPUs"),
       s.go,
     ].join(" · ");
     const policy = $("#policy");
     policy.className = "tag " + (pol.enabled ? "good" : "off");
     policy.textContent = pol.enabled
-      ? "Auto · ≥" + pol.threshold_percent + "%"
-      : "Auto OFF";
+      ? t("Auto · ≥") + pol.threshold_percent + "%"
+      : t("Auto OFF");
     $("#ram").textContent = snap.total_bytes ? snap.used_percent + "%" : "—";
     $("#ram-bar").value = snap.used_percent || 0;
     $("#ram-free").textContent =
       (snap.total_bytes
         ? fmt(snap.available_bytes) +
-          " free of " +
+          t(" free of ") +
           fmt(snap.total_bytes) +
           " · "
         : "") +
-      "App " +
+      t("App ") +
       fmt(s.rss);
     $("#disk").textContent = d ? used + "%" : "—";
     $("#disk-bar").value = used;
     $("#disk-free").textContent = d
-      ? fmt(d.available) + " free of " + fmt(d.total)
-      : "Unavailable";
+      ? fmt(d.available) + t(" free of ") + fmt(d.total)
+      : t("Unavailable");
     $("#vault-state").textContent =
-      { uninitialized: "Set up vault", locked: "Locked", unlocked: "Unlocked" }[
-        vault.state
-      ] || "Unavailable";
-    $("#share-state").textContent = share.Active ? "Active" : "Offline";
+      {
+        uninitialized: t("Set up vault"),
+        locked: t("Locked"),
+        unlocked: t("Unlocked"),
+      }[vault.state] || t("Unavailable");
+    $("#share-state").textContent = share.Active ? t("Active") : t("Offline");
     $("#port-count").textContent = ports.length;
     const scroll = $("#ports .scroll");
     const x = scroll?.scrollLeft,
@@ -88,13 +94,14 @@ export async function mount(el, ctx) {
       "\n" +
       s.disks
         .map(
-          (v) => v.path + " · " + fmt(v.available) + " free of " + fmt(v.total),
+          (v) =>
+            v.path + " · " + fmt(v.available) + t(" free of ") + fmt(v.total),
         )
         .join("\n");
     $(".tools").innerHTML = Object.entries(s.tools)
       .map(
         ([k, v], i) =>
-          `<div class="between"><div class="row">${badge(["CTF", "Disk", "Logs", "Security", "Dev", "Security", "Network"][i])}<code>${esc(k)}</code></div><span class="tag ${v ? "good" : "off"}">${v ? "Installed" : "Not found"}</span></div>`,
+          `<div class="between"><div class="row">${badge(["CTF", "Disk", "Logs", "Security", "Dev", "Security", "Network"][i])}<code>${esc(k)}</code></div><span class="tag ${v ? "good" : "off"}">${v ? t("Installed") : t("Not found")}</span></div>`,
       )
       .join("");
   }
@@ -122,14 +129,24 @@ export async function mount(el, ctx) {
     "afterbegin",
     `<article class="stack smart"><div class="between"><h2>${icon("Dev")}Smart Paste</h2><small>Local detection · No clipboard monitoring</small></div><textarea rows="2" aria-label="Smart Paste" placeholder="Paste a link, token, color, JSON or schedule…" autocomplete="off" spellcheck="false"></textarea><div class="row"><button class="primary" disabled>Open tool</button><small aria-live="polite"></small></div></article>`,
   );
+  bindLabels(el, signal);
+  document.addEventListener(
+    "languagechange",
+    () => {
+      $("#filters").replaceChildren();
+      if (latest) paint(...latest);
+      box.oninput();
+    },
+    { signal },
+  );
   const box = $(".smart textarea"),
     open = $(".smart button");
   box.oninput = () => {
     const target = detect(box.value.trim());
     open.disabled = !target;
-    open.textContent = target ? "Open " + target[2] : "Open tool";
+    open.textContent = target ? t("Open ") + t(target[2]) : t("Open tool");
     $(".smart .row small").textContent =
-      box.value && !target ? "No match yet" : "";
+      box.value && !target ? t("No match yet") : "";
     open.onclick = () => {
       if (target) {
         ctx.jump(target[0], target[1], box.value.trim());
@@ -145,8 +162,8 @@ export async function mount(el, ctx) {
       const { result } = await api("memory/clean", {});
       snack(
         result.reclaimed_bytes > 0
-          ? `Reclaimed ${fmt(result.reclaimed_bytes)} (${result.actions.join(", ")})`
-          : `Cleanup complete (${result.actions.join(", ")})`,
+          ? `${t("Reclaimed ")}${fmt(result.reclaimed_bytes)} (${result.actions.join(", ")})`
+          : `${t("Cleanup complete")} (${result.actions.join(", ")})`,
       );
       await refresh();
     } catch (err) {
@@ -158,11 +175,11 @@ export async function mount(el, ctx) {
   let protoKey = 0;
   function filter(key = protoKey) {
     if (key !== protoKey || !$("#filters").children.length)
-      chips($("#filters"), ["All", "TCP", "UDP"], key, filter);
+      chips($("#filters"), [t("All"), "TCP", "UDP"], key, filter);
     protoKey = key;
     const q = ($("#port-search")?.value || "").trim().toLowerCase();
     $("#ports").innerHTML = table(
-      ["Port", "Protocol", "Address", "Process", "PID"],
+      ["Port", "Protocol", "Address", "Process", "PID"].map(t),
       ports
         .filter((p) => !key || p.Protocol === ["", "TCP", "UDP"][key])
         .filter(

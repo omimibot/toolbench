@@ -2,7 +2,7 @@ use super::*;
 use data_encoding::BASE64URL_NOPAD;
 fn escape(s: &str, fmt: &str, undo: bool) -> Result<String> {
     let bad = "invalid escaped string or format";
-    let shell = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    use super::commands::quote as shell;
     let regex = |s: &str| {
         let mut v = String::new();
         for c in s.chars() {
@@ -40,10 +40,10 @@ fn escape(s: &str, fmt: &str, undo: bool) -> Result<String> {
             ensure!(regex(&v) == s, bad);
             v
         }
-        ("shell", false) => shell(s),
+        ("shell", false) => shell(s)?,
         ("shell", true) if s.len() >= 2 && s.starts_with('\'') && s.ends_with('\'') => {
             let v = s[1..s.len() - 1].replace("'\\''", "'");
-            ensure!(shell(&v) == s, bad);
+            ensure!(shell(&v)? == s, bad);
             v
         }
         _ => bail!(bad),

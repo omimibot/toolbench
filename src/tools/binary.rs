@@ -90,19 +90,21 @@ pub(super) fn hex(q: &Query) -> Result<Value> {
     }
     Ok(m)
 }
-const BAD: &str = "invalid or truncated protobuf field";
-const LIMIT: &str = "protobuf exceeds 1000 fields";
+const MAX_DEPTH: u8 = 16;
+const MAX_FIELDS: usize = 1000;
 fn varint(data: &mut &[u8]) -> Result<u64> {
     let mut n = 0;
     for i in 0..10 {
-        let b = data.split_off_first().ok_or_else(|| anyhow!(BAD))?;
-        ensure!(i < 9 || *b <= 1, "{BAD}");
+        let b = data
+            .split_off_first()
+            .ok_or_else(|| anyhow!("truncated protobuf varint"))?;
+        ensure!(i < 9 || *b <= 1, "protobuf varint exceeds 64 bits");
         n |= ((b & 127) as u64) << (7 * i);
         if *b < 128 {
             return Ok(n);
         }
     }
-    bail!(BAD)
+    bail!("protobuf varint exceeds 64 bits")
 }
 fn float(v: f64) -> Value {
     if v.is_finite() {
@@ -115,13 +117,16 @@ fn float(v: f64) -> Value {
         json!("+Inf")
     }
 }
-fn fields(mut data: &[u8], depth: u8, budget: &mut usize) -> Result<Vec<Value>> {
+fn fields(mut data: &[u8], depth: u8, count: &mut usize) -> Result<Vec<Value>> {
     let mut out = vec![];
     while !data.is_empty() {
         let tag = varint(&mut data)?;
-        ensure!((1..1 << 29).contains(&(tag >> 3)), "{BAD}");
-        ensure!(*budget > 0, "{LIMIT}");
-        *budget -= 1;
+        ensure!(
+            (1..1 << 29).contains(&(tag >> 3)),
+            "invalid protobuf field number"
+        );
+        *count += 1;
+        ensure!(*count <= MAX_FIELDS, "protobuf exceeds {MAX_FIELDS} fields");
         let mut f = json!({"number":tag>>3,"wire":tag&7});
         match tag & 7 {
             0 => {
@@ -133,28 +138,34 @@ fn fields(mut data: &[u8], depth: u8, budget: &mut usize) -> Result<Vec<Value>> 
             1 => {
                 let v = u64::from_le_bytes(
                     data.split_off(..8)
-                        .ok_or_else(|| anyhow!(BAD))?
+                        .ok_or_else(|| anyhow!("truncated protobuf fixed64 (expected 8 bytes)"))?
                         .try_into()?,
                 );
                 f["uint64"] = json!(v.to_string());
                 f["float64"] = float(f64::from_bits(v))
             }
             2 => {
-                let n = usize::try_from(varint(&mut data)?).map_err(|_| anyhow!(BAD))?;
-                let p = data.split_off(..n).ok_or_else(|| anyhow!(BAD))?;
+                let n = usize::try_from(varint(&mut data)?)
+                    .map_err(|_| anyhow!("protobuf length overflow"))?;
+                let p = data
+                    .split_off(..n)
+                    .ok_or_else(|| anyhow!("truncated protobuf bytes (expected {n} bytes)"))?;
                 f["length"] = json!(n);
                 f["hex"] = json!(HEXLOWER.encode(&p[..n.min(64)]));
-                if let Ok(s) = std::str::from_utf8(p) {
+                if let Some(s) = std::str::from_utf8(p).ok().filter(|s| {
+                    !s.chars()
+                        .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+                }) {
                     f["utf8"] = json!(&s[..s.floor_char_boundary(64)])
                 }
-                if n > 0 && depth < 16 {
-                    let mut left = *budget;
-                    match fields(p, depth + 1, &mut left) {
-                        Ok(v) => {
-                            *budget = left;
-                            f["nested"] = Value::Array(v)
-                        }
-                        Err(e) if e.to_string() == LIMIT => return Err(e),
+                // Length-delimited bytes may be opaque. Bound even failed probes
+                // and never recurse past the preview depth.
+                if n > 0 && depth == MAX_DEPTH {
+                    f["depth_limit"] = json!(MAX_DEPTH);
+                } else if n > 0 {
+                    match fields(p, depth + 1, count) {
+                        Ok(v) => f["nested"] = Value::Array(v),
+                        Err(e) if *count > MAX_FIELDS => return Err(e),
                         _ => (),
                     }
                 }
@@ -162,7 +173,7 @@ fn fields(mut data: &[u8], depth: u8, budget: &mut usize) -> Result<Vec<Value>> 
             5 => {
                 let v = u32::from_le_bytes(
                     data.split_off(..4)
-                        .ok_or_else(|| anyhow!(BAD))?
+                        .ok_or_else(|| anyhow!("truncated protobuf fixed32 (expected 4 bytes)"))?
                         .try_into()?,
                 );
                 f["uint32"] = json!(v);
@@ -190,7 +201,7 @@ pub(super) fn protobuf(q: &Query) -> Result<Value> {
     .ok()
     .filter(|v| !v.is_empty() && v.len() <= 1 << 20)
     .ok_or_else(|| anyhow!("expected encoded protobuf bytes up to 1 MiB"))?;
-    Ok(json!({"bytes":data.len(),"fields":fields(&data,1,&mut 1000)?}))
+    Ok(json!({"bytes":data.len(),"fields":fields(&data,1,&mut 0)?}))
 }
 pub(super) fn hunt(b: &[u8]) -> Vec<String> {
     static FLAG: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {

@@ -215,7 +215,7 @@ const definitions = {
     "analyze/protobuf",
     area("Wire bytes · 1 MiB maximum") +
       select("Encoding", "encoding", { hex: "Hex", base64: "Base64" }) +
-      "<small>Nested messages are inferred. Text and hex previews show up to 64 bytes.</small>",
+      "<small>Nested messages are inferred up to 16 levels and 1,000 fields including tentative matches. Text and hex previews show up to 64 bytes.</small>",
     "Decode",
   ],
   mac: [

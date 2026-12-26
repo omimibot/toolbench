@@ -1,6 +1,7 @@
 use super::*;
 // Shell syntax is tokenized only. Never expand variables or open named files.
 fn words(s: &str) -> Result<Vec<String>> {
+    ensure!(!s.contains('\0'), "shell arguments cannot contain NUL");
     let mut it = s.chars();
     let mut out = vec![];
     let mut buf = String::new();
@@ -9,6 +10,10 @@ fn words(s: &str) -> Result<Vec<String>> {
     while let Some(mut c) = it.next() {
         if c == '\\' && quote != Some('\'') {
             c = it.next().ok_or_else(|| anyhow!("unfinished escape"))?;
+            if c == '\r' && it.as_str().starts_with('\n') {
+                it.next();
+                continue;
+            }
             if c == '\n' {
                 continue;
             }
@@ -194,21 +199,34 @@ pub(super) fn docker_compose(q: &Query) -> Result<Value> {
     Ok(json!({"output":out,"warnings":warnings}))
 }
 
+pub(super) fn quote(v: &str) -> Result<String> {
+    ensure!(!v.contains('\0'), "shell arguments cannot contain NUL");
+    Ok(format!("'{}'", v.replace('\'', "'\\''")))
+}
+
 fn ps(s: &str) -> String {
-    let mut out = "'".to_owned();
+    // Keep multiline arguments on one command line. Literal quotes suppress
+    // variable interpolation and backtick expansion, including in URLs.
+    let multiline = s.contains(['\r', '\n']);
+    let mut out = if multiline { "('" } else { "'" }.to_owned();
     for c in s.chars() {
+        if c == '\n' || c == '\r' {
+            out.push_str(if c == '\n' {
+                "' + [char]10 + '"
+            } else {
+                "' + [char]13 + '"
+            });
+            continue;
+        }
         if "'‘’‚‛".contains(c) {
             out.push(c)
         }
         out.push(c)
     }
-    out + "'"
+    out + if multiline { "')" } else { "'" }
 }
 
 fn header(k: &str) -> String {
-    if hyper::header::HeaderName::from_bytes(k.as_bytes()).is_err() {
-        return k.into();
-    }
     let mut up = true;
     k.chars()
         .map(|c| {
@@ -235,6 +253,8 @@ pub(super) fn curl(q: &Query) -> Result<Value> {
     let mut parts = vec![];
     while let Some(a) = args.next() {
         match a {
+            // All four target clients negotiate compression automatically.
+            "--compressed" => continue,
             "--location" | "-L" | "-Lk" | "-kL" => {
                 follow = true;
                 insecure |= matches!(a, "-Lk" | "-kL");
@@ -260,12 +280,20 @@ pub(super) fn curl(q: &Query) -> Result<Value> {
             .or_else(|| args.next())
             .ok_or_else(|| anyhow!("missing option value"))?;
         match key {
-            "-X" | "--request" => method = v,
+            "-X" | "--request" => {
+                ensure!(!v.is_empty(), "missing request method");
+                method = v;
+            }
             "-H" | "--header" => {
                 let (k, v) = v
                     .split_once(':')
                     .filter(|(k, _)| !k.is_empty())
                     .ok_or_else(|| anyhow!("expected header name: value"))?;
+                ensure!(
+                    hyper::header::HeaderName::from_bytes(k.as_bytes()).is_ok()
+                        && hyper::header::HeaderValue::from_bytes(v.as_bytes()).is_ok(),
+                    "invalid HTTP header"
+                );
                 headers.insert(header(k), v.trim().into());
             }
             "-u" | "--user" => {
@@ -301,9 +329,10 @@ pub(super) fn curl(q: &Query) -> Result<Value> {
         }
     }
     ensure!(
-        target
-            .split_once("://")
-            .is_some_and(|(_, h)| !h.starts_with('/'))
+        !target.chars().any(char::is_control)
+            && target
+                .split_once("://")
+                .is_some_and(|(_, h)| !h.starts_with('/'))
             && url::Url::parse(target)
                 .is_ok_and(|u| u.has_host() && matches!(u.scheme(), "http" | "https")),
         "expected HTTP or HTTPS URL"
@@ -314,6 +343,12 @@ pub(super) fn curl(q: &Query) -> Result<Value> {
     ensure!(
         hyper::Method::from_bytes(method.as_bytes()).is_ok(),
         "net/http: invalid method {method:?}"
+    );
+    ensure!(
+        headers
+            .values()
+            .all(|v| hyper::header::HeaderValue::from_bytes(v.as_bytes()).is_ok()),
+        "invalid HTTP header value"
     );
     let mut imports = vec!["io", "net/http", "os"];
     let (mut go_body, mut py_body, mut js_body, mut ps_body) = (

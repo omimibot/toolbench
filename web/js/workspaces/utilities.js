@@ -152,7 +152,7 @@ function render(id, d) {
       .join("");
   if (id === "keygen")
     return (
-      rows({ fingerprint: d.fingerprint }) +
+      rows({ algorithm: d.algorithm, bits: d.bits, fingerprint: d.fingerprint }) +
       block("OpenSSH authorized_keys", d.authorized_keys) +
       block("Public key · PKIX", d.public_pem) +
       "<details><summary>Reveal private key · PKCS#8</summary><pre>" +

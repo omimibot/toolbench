@@ -1377,3 +1377,40 @@ nav span, .chip, #favorite {
   min-width: 4em;
   justify-content: center;
 }
+
+#settings #language {
+  width: auto;
+  padding-inline: 12px;
+  gap: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+html[lang="en"] #language [lang="en"],
+html[lang="zh-CN"] #language [lang="zh"] {
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 960px) {
+  #settings {
+    gap: 0;
+  }
+  #settings #language {
+    padding-inline: 7px;
+    gap: 2px;
+  }
+}
+@media (max-width: 410px) {
+  header {
+    padding-inline: 8px;
+  }
+  header strong {
+    font-size: 17px;
+    gap: 4px;
+  }
+}
+@media (max-width: 365px) {
+  header strong {
+    font-size: 0;
+  }
+}

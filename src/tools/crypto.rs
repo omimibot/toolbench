@@ -71,7 +71,9 @@ fn blocks(mut s: &str) -> Result<Vec<pem::Pem>> {
             "{err}"
         );
         let end = format!("-----END {tag}-----");
-        let i = s.find(&end).ok_or_else(|| anyhow!(err))? + end.len();
+        let end_start = s.find(&end).ok_or_else(|| anyhow!(err))?;
+        ensure!(s[..end_start].ends_with('\n'), "{err}");
+        let i = end_start + end.len();
         ensure!(
             !s[11..i].contains("-----BEGIN ")
                 && s[i..]
@@ -201,8 +203,11 @@ fn keygen(q: &Query) -> Result<Value> {
     let key = generate(&q.s("algorithm").to_ascii_lowercase())?;
     let der = public("PRIVATE KEY", &key)?;
     let (ssh, fp) = ssh(&der)?;
+    let (_, spki) =
+        SubjectPublicKeyInfo::from_der(&der).map_err(|_| anyhow!("invalid public key"))?;
+    let (algorithm, bits) = info(&spki);
     Ok(
-        json!({"private_pem":pem_text("PRIVATE KEY",&key),"public_pem":pem_text("PUBLIC KEY",&der),"authorized_keys":ssh,"fingerprint":fp}),
+        json!({"algorithm":algorithm,"bits":bits,"private_pem":pem_text("PRIVATE KEY",&key),"public_pem":pem_text("PUBLIC KEY",&der),"authorized_keys":ssh,"fingerprint":fp}),
     )
 }
 fn cert(b: &[u8]) -> Result<X509Certificate<'_>> {
@@ -259,10 +264,17 @@ fn certgen(q: &Query) -> Result<Value> {
         CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
         KeyUsagePurpose, SerialNumber,
     };
-    let days = q.0["validity_days"].as_i64().unwrap_or(365);
+    let days = match q.0.get("validity_days") {
+        None => 365,
+        Some(v) => v
+            .as_i64()
+            .ok_or_else(|| anyhow!("expected validity of 1–825 days"))?,
+    };
     let cn = q.s("common_name").trim();
     ensure!(
-        !cn.is_empty() && (1..=825).contains(&days),
+        !cn.is_empty()
+            && !cn.chars().chain(q.s("org").chars()).any(char::is_control)
+            && (1..=825).contains(&days),
         "provide a common name and validity of 1–825 days"
     );
     let names = if q.s("sans").trim().is_empty() {
@@ -276,14 +288,15 @@ fn certgen(q: &Query) -> Result<Value> {
         if s.parse::<std::net::IpAddr>().is_err() {
             ensure!(s.len() <= 253, "DNS name too long");
             ensure!(
-                s.strip_prefix("*.")
-                    .unwrap_or(s)
-                    .split('.')
-                    .all(|v| !v.is_empty()
-                        && v.len() <= 63
-                        && !v.starts_with('-')
-                        && !v.ends_with('-')
-                        && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')),
+                !(s.contains('.') && s.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+                    && s.strip_prefix("*.")
+                        .unwrap_or(s)
+                        .split('.')
+                        .all(|v| !v.is_empty()
+                            && v.len() <= 63
+                            && !v.starts_with('-')
+                            && !v.ends_with('-')
+                            && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')),
                 "invalid DNS name or IP"
             )
         }
@@ -476,6 +489,7 @@ fn certificate(b: &[u8], tls: bool) -> Result<Value> {
     m["not_before"] = json!(c.validity().not_before.to_datetime().format(&Rfc3339)?);
     m["not_after"] = json!(after.format(&Rfc3339)?);
     m["expired"] = json!(left < 0.);
+    m["not_yet_valid"] = json!(c.validity().not_before.to_datetime() > OffsetDateTime::now_utc());
     m["days_remaining"] = json!(left.floor() as i64);
     Ok(m)
 }

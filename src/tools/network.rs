@@ -1,3 +1,4 @@
+use super::commands::quote;
 use super::*;
 use crate::safehttp;
 use http_body_util::{BodyExt, Full};
@@ -162,9 +163,6 @@ async fn dns(h: &str) -> Result<Value> {
     }
     Ok(out)
 }
-fn quote(v: &str) -> String {
-    format!("'{}'", v.replace('\'', "'\\''"))
-}
 const BODY: usize = 2 << 20;
 // Retain JSON number spelling, key order and escapes. Stop before indentation
 // can turn a small nested response into a large allocation.
@@ -252,13 +250,13 @@ async fn http(q: &Query) -> Result<Value> {
             let name = hyper::header::HeaderName::from_bytes(k.as_bytes())?;
             ensure!(!req.headers().contains_key(&name), "duplicate header: {k}");
             req.headers_mut().insert(name, v.parse()?);
-            curl.push_str(&format!(" -H {}", quote(&format!("{k}: {v}"))))
+            curl.push_str(&format!(" -H {}", quote(&format!("{k}: {v}"))?))
         }
     }
     if !body.is_empty() {
-        curl.push_str(&format!(" --data-raw {}", quote(body)))
+        curl.push_str(&format!(" --data-raw {}", quote(body)?))
     }
-    curl.push_str(&format!(" -- {}", quote(url)));
+    curl.push_str(&format!(" -- {}", quote(url)?));
     let decompress = method != "HEAD"
         && !req.headers().contains_key("accept-encoding")
         && !req.headers().contains_key("range");
@@ -468,7 +466,7 @@ fn destinations_and_indent() {
         pretty(br#"{"b":[],"a":"x"}"#).expect("destinations and indent fixture"),
         b"{\n  \"b\": [],\n  \"a\": \"x\"\n}"
     );
-    assert_eq!(quote("it's"), "'it'\\''s'");
+    assert_eq!(quote("it's").expect("shell literal"), "'it'\\''s'");
 }
 #[tokio::test(flavor = "current_thread")]
 async fn untrusted_chain() -> Result<()> {

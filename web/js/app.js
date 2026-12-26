@@ -3,7 +3,7 @@ import * as share from "./workspaces/share.js";
 import * as studio from "./workspaces/studio.js";
 import * as links from "./workspaces/links.js";
 import * as vault from "./workspaces/vault.js";
-import { icon, chips, snack } from "./core.js";
+import { icon, chips, snack, bindLabels, t } from "./core.js";
 import { api } from "./api.js";
 import { workspaces } from "./registry.js";
 import * as home from "./workspaces/home.js";
@@ -12,6 +12,15 @@ import * as generic from "./workspaces/generic.js";
 const $ = (s) => document.querySelector(s),
   root = document.documentElement;
 const drawer = $("#drawer");
+root.lang = localStorage.language === "zh" ? "zh-CN" : "en";
+bindLabels(document.body);
+$("#language").onclick = () => {
+  const chinese = root.lang === "en";
+  localStorage.language = chinese ? "zh" : "en";
+  root.lang = chinese ? "zh-CN" : "en";
+  document.dispatchEvent(new Event("languagechange"));
+  navigation(route().workspace);
+};
 function theme() {
   root.classList.toggle("dark", localStorage.dark === "true");
   root.dataset.seed = localStorage.seed || "Blue";
@@ -27,7 +36,7 @@ $("#theme").onclick = () => {
 $("#seed").innerHTML = "<span></span>";
 const colors = $("#colors");
 $("#seed").onclick = () => {
-  colors.innerHTML = "<h2>Theme color</h2>";
+  colors.innerHTML = `<h2>${t("Theme color")}</h2>`;
   for (const [key, name, color] of [
     ["Blue", "Google Blue", "#0b57d0"],
     ["Teal", "Teal", "#006b61"],
@@ -35,7 +44,7 @@ $("#seed").onclick = () => {
     ["Violet", "Violet", "#6842bb"],
   ]) {
     const b = document.createElement("button");
-    b.innerHTML = `<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="${color}"/></svg>${name} ${root.dataset.seed === key ? "✓" : ""}`;
+    b.innerHTML = `<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="${color}"/></svg>${t(name)} ${root.dataset.seed === key ? "✓" : ""}`;
     b.onclick = () => {
       localStorage.seed = key;
       theme();
@@ -66,7 +75,7 @@ function navigation(active) {
   list.replaceChildren();
   function add(parent, ws, selected) {
     const b = document.createElement("button");
-    b.innerHTML = "<span>" + icon(ws.icon) + "</span>" + ws.label;
+    b.innerHTML = "<span>" + icon(ws.icon) + "</span>" + t(ws.label);
     if (selected) {
       b.className = "active";
       b.setAttribute("aria-current", "page");
@@ -138,10 +147,16 @@ function render() {
       : view === memory
         ? "Memory & Auto-Clean"
         : workspace.label;
-  document.title = title + " · toolbench";
+
   $("main").innerHTML =
-    `<div class="wrap"><div class="between title"><h1 tabindex="-1">${title}</h1>${view !== share && view !== studio && view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
-  shortcuts(workspace, tool);
+    `<div class="wrap"><div class="between title"><h1 tabindex="-1"></h1>${view !== share && view !== studio && view !== links && view !== vault && view !== generic ? `<div class="row"><small id="updated"></small><button class="primary" id="refresh">${icon("refresh")}Refresh</button></div>` : ""}</div>${workspace.tools.length > 1 ? '<div class="row tabs"></div>' : ""}<div id="view"></div></div>`;
+  function translateTitle() {
+    $("main h1").textContent = t(title);
+    document.title = t(title) + " · toolbench";
+  }
+  translateTitle();
+  document.addEventListener("languagechange", translateTitle, { signal });
+  shortcuts(workspace, tool, signal);
   if ($("#refresh")) $("#refresh").onclick = render;
   if (workspace.id === "studio") {
     const tabs = $(".tabs");
@@ -153,7 +168,7 @@ function render() {
     for (const t of workspace.tools) list.add(new Option(t.label, t.id));
     list.value = tool.id;
     list.onchange = () => navigate(workspace.id, list.value);
-    $("#find-tool").onclick = () => openCommands("Studio ");
+    $("#find-tool").onclick = () => openCommands(t("Studio") + " ");
   } else if ($(".tabs"))
     chips(
       $(".tabs"),
@@ -161,6 +176,8 @@ function render() {
       workspace.tools.indexOf(tool),
       (i) => navigate(workspace.id, workspace.tools[i].id),
     );
+  bindLabels($(".title"), signal);
+  if ($(".tabs")) bindLabels($(".tabs"), signal);
   const container = $("#view");
   window.scrollTo(0, 0);
   if (dispose) $("main h1").focus({ preventScroll: true });

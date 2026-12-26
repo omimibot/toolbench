@@ -1,4 +1,4 @@
-import { icon, snack } from "./core.js";
+import { icon, snack, t } from "./core.js";
 import { workspaces } from "./registry.js";
 const labels = new Map();
 for (const w of workspaces) {
@@ -17,7 +17,7 @@ function ids(key) {
 function save(key, list) {
   localStorage.setItem(key, JSON.stringify(list));
 }
-export function shortcuts(workspace, tool) {
+export function shortcuts(workspace, tool, signal) {
   if (workspace.id === "home") {
     const bar = document.createElement("section");
     bar.className = "stack shortcuts";
@@ -25,24 +25,32 @@ export function shortcuts(workspace, tool) {
       const row = document.createElement("div");
       row.className = "row";
       const label = document.createElement("strong");
-      label.textContent = key === "favorites" ? "Favorites" : "Recent tools";
+      label.textContent = t(key === "favorites" ? "Favorites" : "Recent tools");
       row.append(label);
       for (const id of ids(key)) {
         const b = document.createElement("button");
         b.className = "chip";
-        b.textContent = labels.get(id);
+        b.textContent = t(labels.get(id));
         b.onclick = () => (location.hash = "/" + id);
         row.append(b);
       }
       if (row.childElementCount === 1) {
         if (key === "recent") continue;
         const hint = document.createElement("small");
-        hint.textContent = "Select the star beside a tool to pin it here.";
+        hint.textContent = t("Select the star beside a tool to pin it here.");
         row.append(hint);
       }
       bar.append(row);
     }
     document.querySelector("#view").before(bar);
+    document.addEventListener(
+      "languagechange",
+      () => {
+        bar.remove();
+        shortcuts(workspace, tool, signal);
+      },
+      { signal, once: true },
+    );
     return;
   }
   const id = workspace.id + (tool ? "/" + tool.id : "");
@@ -52,7 +60,7 @@ export function shortcuts(workspace, tool) {
   star.className = "icon";
   function update() {
     const active = ids("favorites").includes(id);
-    star.title = (active ? "Unfavorite " : "Favorite ") + labels.get(id);
+    star.title = t(active ? "Unfavorite " : "Favorite ") + t(labels.get(id));
     star.setAttribute("aria-label", star.title);
     star.setAttribute("aria-pressed", active);
     star.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="${active ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M12 3l2.8 5.9 6.5.9-4.7 4.6 1.1 6.5-5.7-3-5.7 3 1.1-6.5-4.7-4.6 6.5-.9Z"/></svg>`;
@@ -63,10 +71,11 @@ export function shortcuts(workspace, tool) {
       "favorites",
       list.includes(id) ? list.filter((x) => x !== id) : [id, ...list],
     );
-    snack((list.includes(id) ? "Unpinned " : "Pinned ") + labels.get(id));
+    snack(t(list.includes(id) ? "Unpinned " : "Pinned ") + t(labels.get(id)));
     update();
   };
   update();
+  document.addEventListener("languagechange", update, { signal });
   const title = document.querySelector("h1");
   const row = document.createElement("div");
   row.className = "row";
@@ -171,7 +180,8 @@ const aliases = {
 const commands = workspaces.flatMap((w) =>
   (w.tools.length ? w.tools : [null]).map((t) => ({
     id: w.id + (t ? "/" + t.id : ""),
-    label: t ? w.label + " · " + t.label : w.label,
+    workspace: w.label,
+    tool: t?.label,
     icon: w.icon,
     fields: [
       t?.label,
@@ -198,7 +208,8 @@ function score(fields, term) {
         end = field.indexOf(ch, end) + 1;
         if (!end) break;
       }
-      if (end) best = Math.min(best, 3 + end - term.length + field.length / 100);
+      if (end)
+        best = Math.min(best, 3 + end - term.length + field.length / 100);
     }
   }
   return best;
@@ -228,7 +239,16 @@ export function setupCommands() {
       .map((command) => {
         const rank = recent.indexOf(command.id);
         const weight = terms.reduce(
-          (sum, term) => sum + score(command.fields, term),
+          (sum, term) =>
+            sum +
+            score(
+              [
+                ...command.fields,
+                t(command.workspace).toLowerCase(),
+                t(command.tool || "").toLowerCase(),
+              ],
+              term,
+            ),
           0,
         );
         return {
@@ -246,8 +266,11 @@ export function setupCommands() {
       b.tabIndex = -1;
       b.setAttribute("role", "option");
       b.innerHTML = icon(command.icon);
-      b.append(command.label);
-      if (rank >= 0) b.insertAdjacentHTML("beforeend", "<small>Recent</small>");
+      b.append(
+        t(command.workspace) + (command.tool ? " · " + t(command.tool) : ""),
+      );
+      if (rank >= 0)
+        b.insertAdjacentHTML("beforeend", `<small>${t("Recent")}</small>`);
       b.onclick = () => {
         palette.close();
         location.hash = "/" + command.id;
@@ -255,8 +278,8 @@ export function setupCommands() {
       list.append(b);
     }
     document.querySelector("#matches").textContent = matches.length
-      ? matches.length + " results · ↑ ↓ to select · Enter to open"
-      : "No matching tools";
+      ? matches.length + t(" results · ↑ ↓ to select · Enter to open")
+      : t("No matching tools");
     list.scrollTop = 0;
     select(0);
   }

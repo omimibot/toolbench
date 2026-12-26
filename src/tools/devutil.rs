@@ -1,7 +1,7 @@
 use super::*;
 use data_encoding::BASE64URL_NOPAD as URL;
 use ring::hmac;
-use subtle::ConstantTimeEq;
+
 pub(super) fn hash(q: &Query) -> Result<Value> {
     let mut r = q.open()?;
     let mut buf = vec![0; 32768];
@@ -51,7 +51,7 @@ pub(super) fn decode_url(s: &str) -> Result<Vec<u8>> {
         .map_err(|e| anyhow!("illegal base64 data at input byte {}", e.position))
 }
 
-fn sign(alg: &str, key: &str, data: &str) -> Result<String> {
+fn jwt_key(alg: &str, key: &str) -> Result<hmac::Key> {
     let bad = "expected HS256, HS384 or HS512 and a nonempty secret";
     ensure!(!key.is_empty(), bad);
     let alg = match alg {
@@ -60,7 +60,7 @@ fn sign(alg: &str, key: &str, data: &str) -> Result<String> {
         "HS512" => hmac::HMAC_SHA512,
         _ => bail!(bad),
     };
-    Ok(URL.encode(hmac::sign(&hmac::Key::new(alg, key.as_bytes()), data.as_bytes()).as_ref()))
+    Ok(hmac::Key::new(alg, key.as_bytes()))
 }
 
 pub(super) fn jwt(q: &Query) -> Result<Value> {
@@ -86,7 +86,7 @@ pub(super) fn jwt(q: &Query) -> Result<Value> {
             URL.encode(header.as_bytes()),
             URL.encode(payload.as_bytes())
         );
-        let sig = sign(alg, secret, &body)?;
+        let sig = URL.encode(hmac::sign(&jwt_key(alg, secret)?, body.as_bytes()).as_ref());
         return Ok(json!({"token":format!("{body}.{sig}"),"algorithm":alg}));
     }
     let mut parts = input.trim().split('.');
@@ -97,26 +97,77 @@ pub(super) fn jwt(q: &Query) -> Result<Value> {
     };
     let mut m = json!({"expiry":"unspecified","signature":"unverified"});
     for (k, s) in [("header", head), ("payload", body)] {
-        let bytes = decode_url(s.trim_end_matches('='))?;
-        m[k] = serde_json::from_slice::<Value>(&bytes)
+        let bytes = URL
+            .decode(s.as_bytes())
+            .map_err(|_| anyhow!("invalid JWT {k} base64url"))?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| anyhow!("JWT {k} is not UTF-8"))?;
+        m[k] = serde_json::from_str::<Value>(text)
             .ok()
             .filter(Value::is_object)
-            .ok_or_else(|| anyhow!("invalid JWT {k}"))?;
+            .ok_or_else(|| anyhow!("invalid JWT {k} JSON object"))?;
     }
-    if let Some(exp) = m["payload"]["exp"].as_f64() {
-        m["expiry"] = json!(if exp <= jiff::Timestamp::now().as_second() as f64 {
-            "expired"
-        } else {
-            "current"
-        })
+    let signature = URL
+        .decode(sig.as_bytes())
+        .map_err(|_| anyhow!("invalid JWT signature base64url"))?;
+    let mut warnings = vec![];
+    let alg = m["header"]["alg"].as_str().unwrap_or_default();
+    if alg.eq_ignore_ascii_case("none") {
+        warnings
+            .push("alg: none disables signature protection. Do not trust these claims.".to_owned());
+    } else if alg.is_empty() {
+        warnings.push("Missing or invalid JWT algorithm.".to_owned());
+    }
+    if signature.is_empty() {
+        warnings.push("Missing JWT signature. Claims are unauthenticated.".to_owned());
     }
     if !secret.is_empty() {
-        let alg = m["header"]["alg"].as_str().unwrap_or_default();
-        let ok = sign(alg, secret, &format!("{head}.{body}"))
-            .is_ok_and(|s| bool::from(s.as_bytes().ct_eq(sig.as_bytes())));
+        // ring verifies the decoded tag in constant time for equal-length tags.
+        let ok = jwt_key(alg, secret).is_ok_and(|key| {
+            hmac::verify(&key, format!("{head}.{body}").as_bytes(), &signature).is_ok()
+        });
         m["algorithm"] = json!(alg);
         m["verified"] = json!(ok);
         m["signature"] = json!(if ok { "verified" } else { "invalid" });
+    }
+    let now = jiff::Timestamp::now().as_second();
+    m["checked_at"] = json!(now);
+    for claim in ["exp", "nbf", "iat"] {
+        let Some(value) = m["payload"].get(claim) else {
+            continue;
+        };
+        let status = if let Some(seconds) = value.as_f64() {
+            let delta = seconds - now as f64;
+            m["seconds_from_now"][claim] = json!(delta);
+            match claim {
+                "exp" if delta <= 0. => {
+                    warnings.push(format!("Token expired {:.0} seconds ago (exp).", -delta));
+                    "expired"
+                }
+                "nbf" if delta > 0. => {
+                    warnings.push(format!(
+                        "Token not valid for another {delta:.0} seconds (nbf). Check clock skew."
+                    ));
+                    "not yet valid"
+                }
+                "iat" if delta > 0. => {
+                    warnings.push(format!(
+                        "Issued {delta:.0} seconds in the future (iat). Check clock skew."
+                    ));
+                    "future"
+                }
+                _ => "current",
+            }
+        } else {
+            warnings.push(format!("Invalid {claim}. Expected Unix time in seconds."));
+            "invalid"
+        };
+        m["time_status"][claim] = json!(status);
+        if claim == "exp" {
+            m["expiry"] = json!(status);
+        }
+    }
+    if !warnings.is_empty() {
+        m["warnings"] = json!(warnings);
     }
     Ok(m)
 }
